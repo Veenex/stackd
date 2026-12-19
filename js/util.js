@@ -68,8 +68,18 @@ export function valueHistorySvg(hist) {
     </svg>`;
 }
 
-// Wochen-Index (für rotierende Startlisten) + Fenster-Ausschnitt.
+// Wochen-/Tages-Index (für rotierende Startlisten) + Fenster-Ausschnitt.
 export function weekIndex() { return Math.floor(Date.now() / (7 * 24 * 3600 * 1000)); }
+export function dayIndex() { return Math.floor(Date.now() / (24 * 3600 * 1000)); }
+// Deterministischer Shuffle anhand eines Seeds: gleicher Seed → gleiche Reihenfolge,
+// neuer Seed (z. B. neuer Tag) → komplett andere Mischung aus dem GANZEN Pool.
+export function seededShuffle(arr, seed) {
+  const a = arr.slice();
+  let s = (Math.abs(Math.trunc(seed)) % 2147483647) || 1;
+  const rnd = () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; };
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
 export function rotateWindow(arr, size, seed) {
   if (arr.length <= size) return arr.slice(0, size);
   const span = arr.length - size;               // mögliche Startpositionen 0..span

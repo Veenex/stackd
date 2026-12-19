@@ -29,7 +29,7 @@ import {
   ES_DISC, ES_CRATE, ES_HEART, ES_LIST, ES_PEN, ES_BELL, emptyState,
   popHeart, animateSwap, NOTE_PATH, noteSvg, heartSvg, ratingDisplayHtml, fmtEuro,
 } from './ui.js';
-import { sortLetter, letterRank, dedupeAlbums, dedupeKey, commonAlbums, valueHistorySvg, weekIndex, rotateWindow, shuffle } from './util.js';
+import { sortLetter, letterRank, dedupeAlbums, dedupeKey, commonAlbums, valueHistorySvg, dayIndex, seededShuffle, shuffle } from './util.js';
 
 // Anzeigename aus dem Supabase-Profil (display_name, sonst username).
 function profileName() {
@@ -140,6 +140,7 @@ function appBuild() {
 }
 // Pro Build ein paar nutzerfreundliche Zeilen (zweisprachig, neueste zuerst).
 const CHANGELOG = [
+  { build: 208, de: ['Startseite „Gerade beliebt" und „Neu erschienen" wechseln jetzt täglich durch – nicht mehr wochenlang dieselben Titel'], en: ['Home sections "Popular right now" and "New releases" now rotate daily — no more seeing the same records for weeks'] },
   { build: 207, de: ['Falsche Album-Cover behoben: beim Hinzufügen wird ein „schöneres" Cover nur noch übernommen, wenn es wirklich zum Album passt; bestehende falsche Cover werden einmalig automatisch korrigiert'], en: ['Fixed wrong album covers: a "nicer" cover is only used when it truly matches the album; existing wrong covers are corrected once automatically'] },
   { build: 206, de: ['Marktwerte: zuvor fälschlich als „kein Wert" gemerkte Alben werden einmalig zurückgesetzt und laden ihre Preise erneut'], en: ['Market values: albums wrongly remembered as "no value" are reset once and reload their prices'] },
   { build: 205, de: ['Marktwerte werden jetzt zuverlässig geladen: schonender, langsamer Abruf (kein Discogs-Limit mehr), und bei Überlastung bleiben Alben nicht fälschlich leer – sie werden später nachgeladen'], en: ['Market values now load reliably: gentler, slower fetching (no more Discogs rate-limit), and overloaded albums are no longer stuck empty — they fill in later'] },
@@ -4254,7 +4255,9 @@ async function loadNewReleases() {
   }
   const withCover = res.filter((r) => r.coverUrl);
   const pool = withCover.length >= 10 ? withCover : res;
-  const list = rotateWindow(pool, 12, weekIndex() + 3);
+  // Ebenfalls täglich neu gemischt (anderer Seed als „Beliebt"), damit nicht stets
+  // dieselben Titel oben stehen.
+  const list = seededShuffle(pool, dayIndex() + 777).slice(0, 12);
   if (!list.length) { ol.innerHTML = `<li class="hint">${tr('msg.noData')}</li>`; return; }
   ol.innerHTML = list.map((r) => {
     const idx = res.indexOf(r);
@@ -4278,7 +4281,9 @@ async function loadPopularThisWeek() {
   }
   const withCover = res.filter((r) => r.coverUrl);
   const pool = withCover.length >= 10 ? withCover : res;
-  const list = rotateWindow(pool, 10, weekIndex());
+  // Täglich neu gemischt aus dem GANZEN Pool (nicht nur ein starres Fenster der
+  // immer gleichen Klassiker) → wirkt jeden Tag frisch statt „ewig das Gleiche".
+  const list = seededShuffle(pool, dayIndex()).slice(0, 10);
   if (!list.length) { ol.innerHTML = `<li class="hint">${tr('msg.noData')}</li>`; return; }
   ol.innerHTML = list.map((r, i) => {
     const idx = res.indexOf(r);
