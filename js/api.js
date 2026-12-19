@@ -19,8 +19,15 @@ async function discogsProxy(action, params = {}) {
   const res = await fetch(`${DISCOGS_FN}?${usp.toString()}`, {
     headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, Accept: 'application/json' },
   });
-  if (!res.ok) throw new Error('Discogs-Proxy HTTP ' + res.status);
+  if (!res.ok) { const err = new Error('Discogs-Proxy HTTP ' + res.status); err.status = res.status; throw err; }
   return res.json();
+}
+
+// Vorübergehender Fehler (Rate-Limit/Server/Netz) – NICHT als „keine Daten" behandeln.
+export function isTransientError(e) {
+  const s = e && e.status;
+  if (s === 429 || s === 408 || (s >= 500 && s < 600)) return true;
+  return /Failed to fetch|NetworkError|HTTP (429|5\d\d)/i.test(String(e && e.message || ''));
 }
 
 // iTunes/Apple läuft über denselben Server-Proxy (iTunes sendet KEINE CORS-Header,
@@ -438,22 +445,16 @@ export async function fetchVinylColors(item) {
 // Marktwert-Bereich (min–max) eines Discogs-Releases.
 // Quelle 1: Preisvorschläge pro Zustand (Poor … Mint). Quelle 2 (Fallback):
 // aktueller niedrigster Marktpreis (lowest_price) mit grober Spanne.
+// Marktwert einer Platte. Nur EIN Discogs-Aufruf (release → lowest_price): schont
+// das Rate-Limit beim Massen-Laden der Sammlung. Wirft bei vorübergehenden Fehlern
+// (429/Server/Netz) weiter, damit der Aufrufer sie NICHT als „keine Daten" cacht und
+// später erneut versucht. Gibt null nur bei echten „keine Preisdaten" zurück.
 export async function fetchPriceRange(item) {
   if (!item || item.source !== 'discogs' || !item.sourceId) return null;
-  try {
-    const d = await discogsProxy('price', { id: item.sourceId });
-    const entries = Object.values(d || {}).filter((x) => x && typeof x.value === 'number' && x.value > 0);
-    if (entries.length) {
-      const vals = entries.map((x) => x.value);
-      return { min: Math.min(...vals), max: Math.max(...vals), currency: entries[0].currency || 'EUR', source: 'suggestions' };
-    }
-  } catch { /* ignorieren */ }
-  try {
-    const r = await discogsProxy('release', { id: item.sourceId });
-    if (r && typeof r.lowest_price === 'number' && r.lowest_price > 0) {
-      return { min: r.lowest_price, max: Math.round(r.lowest_price * 1.6), currency: 'EUR', source: 'lowest' };
-    }
-  } catch { /* ignorieren */ }
+  const r = await discogsProxy('release', { id: item.sourceId }); // Transient-Fehler propagiert
+  if (r && typeof r.lowest_price === 'number' && r.lowest_price > 0) {
+    return { min: Math.round(r.lowest_price), max: Math.round(r.lowest_price * 1.6), currency: 'EUR', source: 'lowest' };
+  }
   return null;
 }
 

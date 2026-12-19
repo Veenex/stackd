@@ -473,6 +473,7 @@ export const DICT = {
   'value.paid': { en: '{amount} (paid)', de: '{amount} (Kaufpreis)' },
   'value.estimating': { en: 'Estimating value…', de: 'Wert wird geschätzt…' },
   'value.noSingle': { en: 'No market data for this record.', de: 'Keine Marktdaten für diese Platte.' },
+  'value.estimateLater': { en: 'Value not available right now — try again shortly.', de: 'Wert gerade nicht abrufbar – bitte gleich nochmal.' },
   'sort.value': { en: 'Value (high → low)', de: 'Wert (hoch → niedrig)' },
   'stat.notes': { en: 'Notes', de: 'Notizen' },
 
@@ -612,6 +613,7 @@ export const DICT = {
   'hint.searchPlaylists': { en: 'Search playlists by name.', de: 'Suche Playlists nach Name.' },
   'msg.searching': { en: 'Searching…', de: 'Suche…' },
   'msg.searchError': { en: 'Search error: {msg}', de: 'Fehler bei der Suche: {msg}' },
+  'msg.rateLimited': { en: 'Discogs is busy right now (too many requests). Please try again in a minute.', de: 'Discogs ist gerade ausgelastet (zu viele Anfragen). Bitte in einer Minute nochmal versuchen.' },
   'misc.untitled': { en: '(untitled)', de: '(ohne Titel)' },
   'browse.releaseYear': { en: 'Release year', de: 'Erscheinungsjahr' },
   'browse.genre': { en: 'Genre', de: 'Genre' },

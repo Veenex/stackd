@@ -20,7 +20,7 @@ import {
   fetchNotifications, fetchUnreadCount, markNotificationsRead,
   sendFeedback,
 } from './store.js';
-import { lookupBarcode, fetchTracklist, fetchReleaseInfo, fetchItunesTracklist, fetchSongPreview, fetchItunesSongs, discogsSearch, fetchCoverArt, fetchCoverCandidates, fetchVinylColors, fetchPriceRange, fetchGenre, fetchDiscogsCollection, normTitle } from './api.js';
+import { lookupBarcode, fetchTracklist, fetchReleaseInfo, fetchItunesTracklist, fetchSongPreview, fetchItunesSongs, discogsSearch, fetchCoverArt, fetchCoverCandidates, fetchVinylColors, fetchPriceRange, fetchGenre, fetchDiscogsCollection, normTitle, isTransientError } from './api.js';
 import { initAuth, getUser, getProfile, updateProfile, updateProfileAwait, requireAuth, openAuth, signOut, changePassword, changeEmail, sendPasswordReset, deleteAccount, uploadProfileImage } from './auth.js';
 import { startScanner, stopScanner, isRunning, isSupported } from './scanner.js';
 import { t as tr, applyI18n, getLang, setLang } from './i18n.js';
@@ -140,6 +140,7 @@ function appBuild() {
 }
 // Pro Build ein paar nutzerfreundliche Zeilen (zweisprachig, neueste zuerst).
 const CHANGELOG = [
+  { build: 205, de: ['Marktwerte werden jetzt zuverlässig geladen: schonender, langsamer Abruf (kein Discogs-Limit mehr), und bei Überlastung bleiben Alben nicht fälschlich leer – sie werden später nachgeladen'], en: ['Market values now load reliably: gentler, slower fetching (no more Discogs rate-limit), and overloaded albums are no longer stuck empty — they fill in later'] },
   { build: 204, de: ['Marktwert pro Platte: auf der Platten-Übersicht steht jetzt der geschätzte Wert, und in der Sammlung kannst du nach „Wert (hoch → niedrig)" sortieren'], en: ['Per-record value: each record page now shows its estimated value, and you can sort your collection by "Value (high → low)"'] },
   { build: 203, de: ['Profilbild-Fehler behoben: iPhone-Fotos (HEIC) werden jetzt richtig verarbeitet, und „gespeichert" erscheint nur, wenn es wirklich gespeichert wurde'], en: ['Profile picture fix: iPhone (HEIC) photos are now handled correctly, and "saved" only shows when it really saved'] },
   { build: 202, de: ['Fehler behoben: Profilbild ließ sich nicht ändern/anzeigen. Das Bild wird jetzt zuverlässig gespeichert und ist für alle sichtbar'], en: ['Bug fix: profile picture could not be changed/shown. It now saves reliably and is visible to everyone'] },
@@ -1041,9 +1042,11 @@ async function renderRecordValue(item) {
   if (v.noData) { show(`<span class="hint">${tr('value.noSingle')}</span>`); return; }
   if (!v.fetchable) { show(''); return; }
   show(`<span class="hint">${tr('value.estimating')}</span>`);
-  let r = null;
-  try { r = await fetchPriceRange(item); } catch { /* ignorieren */ }
+  let r = null, transient = false;
+  try { r = await fetchPriceRange(item); }
+  catch (e) { transient = isTransientError(e); }
   if (!recordCtx || recordCtx.item !== item) return;
+  if (transient) { show(`<span class="hint">${tr('value.estimateLater')}</span>`); return; } // 429: NICHT als „keine Daten" cachen
   const cur = readPriceCache();
   cur[item.sourceId] = r ? { min: r.min, max: r.max, at: Date.now() } : { min: null, max: null, at: Date.now() };
   writePriceCache(cur);
@@ -2348,7 +2351,8 @@ async function browseCovers(params, title, backFn) {
       res = await discogsSearch(params);
     }
   } catch (err) {
-    c.innerHTML = head(`<p class="hint">Fehler: ${escapeHtml(err?.message || String(err))}</p>`);
+    const msg = (err && err.status === 429) ? tr('msg.rateLimited') : 'Fehler: ' + (err?.message || String(err));
+    c.innerHTML = head(`<p class="hint">${escapeHtml(msg)}</p>`);
     wireBack();
     return;
   }
@@ -2420,7 +2424,9 @@ async function runDbSearchWith(params) {
     searchResults = dedupeAlbums(await discogsSearch(params));
     renderSearchResults();
   } catch (err) {
-    $('#search-status').textContent = tr('msg.searchError', { msg: (err?.message || err) });
+    $('#search-status').textContent = (err && err.status === 429)
+      ? tr('msg.rateLimited')
+      : tr('msg.searchError', { msg: (err?.message || err) });
   }
 }
 
@@ -2814,9 +2820,46 @@ function renderMilestones(coll = getList('collection'), createdAt = (getProfile(
 // ---------- Sammlungswert (Marktschätzung, min–max) ----------
 const PRICE_CACHE_KEY = 'vinyl.pricecache';
 const PRICE_TTL = 7 * 24 * 3600 * 1000; // 7 Tage
-let valueRangeReq = 0;
 function readPriceCache() { try { return JSON.parse(localStorage.getItem(PRICE_CACHE_KEY)) || {}; } catch { return {}; } }
 function writePriceCache(c) { try { localStorage.setItem(PRICE_CACHE_KEY, JSON.stringify(c)); } catch { /* voll */ } }
+const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Fehlende Einzelpreise SANFT nachladen – zentral, damit Wert-Leiste und Galerie-Sortierung
+// denselben schonenden Takt nutzen. Discogs erlaubt ~60 Anfragen/Minute, darum sequenziell
+// und ~1/Sekunde. WICHTIG: Rate-Limit/Server-Fehler (429) werden NICHT als „keine Daten"
+// gecacht (sonst blieben Alben 7 Tage leer) – nur echte Treffer/echtes „kein Preis" landen
+// im Cache. Rückgabe: true, wenn mindestens ein neuer Preis geladen wurde.
+let priceFillReq = 0;
+async function fetchMissingPrices(items, onProgress) {
+  const reqId = ++priceFillReq;
+  const now = Date.now(); const c0 = readPriceCache();
+  const todo = (items || []).filter((it) => !(Number(it.price) > 0) && it.source === 'discogs' && it.sourceId
+    && !(c0[it.sourceId] && (now - c0[it.sourceId].at) < PRICE_TTL));
+  if (!todo.length) return false;
+  let delay = 1100, fails = 0, loaded = 0, since = 0;
+  for (const it of todo) {
+    if (reqId !== priceFillReq) return loaded > 0; // ein neuer Lauf hat übernommen
+    let r = null, transient = false;
+    try { r = await fetchPriceRange(it); }
+    catch (e) { transient = isTransientError(e); if (!transient) r = null; }
+    if (transient) {
+      // Discogs bremst uns aus: nichts cachen, langsamer werden, bei Häufung abbrechen
+      fails++; delay = Math.min(delay * 2, 10000);
+      if (fails >= 3) break; // nächster Aufruf (Ansicht erneut öffnen) macht gedrosselt weiter
+      await sleepMs(delay);
+      continue;
+    }
+    const cur = readPriceCache();
+    cur[it.sourceId] = r ? { min: r.min, max: r.max, at: Date.now() } : { min: null, max: null, at: Date.now() };
+    writePriceCache(cur);
+    if (r) loaded++;
+    fails = 0; delay = 1100;
+    if (onProgress && ++since >= 8) { since = 0; onProgress(); } // Zwischenstand gelegentlich zeigen
+    await sleepMs(delay);
+  }
+  if (reqId === priceFillReq && onProgress) onProgress();
+  return loaded > 0;
+}
 
 function valueRangeBar(min, max, valued, total, loading) {
   if (!valued && !loading) {
@@ -2828,21 +2871,21 @@ function valueRangeBar(min, max, valued, total, loading) {
     <p class="vr-note">${note}</p>`;
 }
 
-async function renderValueRange() {
-  const els = document.querySelectorAll('.value-range'); if (!els.length) return;
+// Nur zeichnen (kein Nachladen): Summe aus dem Cache, Leiste setzen. Liefert die noch
+// fehlenden Alben zurück. Wird auch als Fortschritts-Callback beim Nachladen genutzt.
+function paintValueBar() {
+  const els = document.querySelectorAll('.value-range'); if (!els.length) return [];
   const setHtml = (h) => els.forEach((e) => { e.innerHTML = h; });
   const coll = getList('collection');
   if (!coll.length) {
     const pe = document.getElementById('value-range'); if (pe) pe.innerHTML = `<p class="hint">${tr('value.noAlbums')}</p>`;
     const ce = document.getElementById('value-collection'); if (ce) ce.innerHTML = '';
-    return;
+    return [];
   }
-  const cache = readPriceCache();
-  const now = Date.now();
-  let min = 0, max = 0, valued = 0;
-  const toFetch = [];
+  const cache = readPriceCache(); const now = Date.now();
+  let min = 0, max = 0, valued = 0; const toFetch = [];
   for (const it of coll) {
-    if (Number(it.price) > 0) { min += Number(it.price); max += Number(it.price); valued++; continue; } // manuelle Übersteuerung
+    if (Number(it.price) > 0) { min += Number(it.price); max += Number(it.price); valued++; continue; }
     if (it.source === 'discogs' && it.sourceId) {
       const c = cache[it.sourceId];
       if (c && (now - c.at) < PRICE_TTL) { if (c.min != null) { min += c.min; max += c.max; valued++; } }
@@ -2850,23 +2893,16 @@ async function renderValueRange() {
     }
   }
   setHtml(valueRangeBar(min, max, valued, coll.length, toFetch.length > 0));
-  if (!toFetch.length) { if (valued > 0) recordValueSnapshot(Math.round((min + max) / 2)); return; }
-  const reqId = ++valueRangeReq;
-  const cap = toFetch.slice(0, 40); // pro Durchgang begrenzen (Rate-Limit)
-  let idx = 0;
-  const worker = async () => {
-    while (idx < cap.length) {
-      if (reqId !== valueRangeReq) return;
-      const it = cap[idx++];
-      let r = null;
-      try { r = await fetchPriceRange(it); } catch { /* ignorieren */ }
-      const cur = readPriceCache();
-      cur[it.sourceId] = r ? { min: r.min, max: r.max, at: Date.now() } : { min: null, max: null, at: Date.now() };
-      writePriceCache(cur);
-    }
-  };
-  await Promise.all([worker(), worker(), worker()]);
-  if (reqId === valueRangeReq && (currentView === 'settings' || currentView === 'collection')) renderValueRange();
+  if (valued > 0) recordValueSnapshot(Math.round((min + max) / 2));
+  return toFetch;
+}
+
+async function renderValueRange() {
+  const toFetch = paintValueBar();
+  if (!toFetch.length) return;
+  // Fehlende Preise gedrosselt nachladen; Leiste beim Fortschritt nur neu ZEICHNEN
+  // (paintValueBar startet keinen neuen Lauf -> keine Rekursion).
+  await fetchMissingPrices(toFetch, paintValueBar);
 }
 
 // ---------- Genre-Statistik + Entdecken nach Genre (#9) ----------
@@ -2975,31 +3011,18 @@ function itemValueSortKey(item, cache) {
   return v.known ? v.mid : -1;
 }
 
-// Fehlende Einzelwerte der Sammlung im Hintergrund nachladen (für die Wert-Sortierung).
-let collValuesReq = 0;
+// Fehlende Einzelwerte der Sammlung gedrosselt nachladen (für die Wert-Sortierung).
+// Nutzt denselben sanften Lader; neu sortieren, wenn noch aktiv. Das Flag verhindert,
+// dass das Neu-Rendern beim Fortschritt einen zweiten Lauf startet.
+let valueFillRunning = false;
 async function ensureCollectionValues() {
-  const coll = getList('collection');
-  const now = Date.now(); const cache = readPriceCache();
-  const toFetch = coll.filter((it) => !(Number(it.price) > 0) && it.source === 'discogs' && it.sourceId
-    && !(cache[it.sourceId] && (now - cache[it.sourceId].at) < PRICE_TTL));
-  if (!toFetch.length) return;
-  const reqId = ++collValuesReq;
-  const cap = toFetch.slice(0, 40);
-  let idx = 0;
-  const worker = async () => {
-    while (idx < cap.length) {
-      if (reqId !== collValuesReq) return;
-      const it = cap[idx++];
-      let r = null;
-      try { r = await fetchPriceRange(it); } catch { /* ignorieren */ }
-      const cur = readPriceCache();
-      cur[it.sourceId] = r ? { min: r.min, max: r.max, at: Date.now() } : { min: null, max: null, at: Date.now() };
-      writePriceCache(cur);
-    }
-  };
-  await Promise.all([worker(), worker(), worker()]);
-  // Wenn noch nach Wert sortiert wird: Reihenfolge mit den neuen Werten aktualisieren.
-  if (reqId === collValuesReq && currentView === 'collection' && $('#sort-collection').value === 'value') renderList('collection');
+  if (valueFillRunning) return;
+  valueFillRunning = true;
+  try {
+    await fetchMissingPrices(getList('collection'), () => {
+      if (currentView === 'collection' && $('#sort-collection').value === 'value') renderList('collection');
+    });
+  } finally { valueFillRunning = false; }
 }
 
 // Aktueller Sammlungswert (Mittel aus min–max) nur aus dem Cache – ohne Netz.
