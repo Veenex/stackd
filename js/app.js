@@ -140,6 +140,7 @@ function appBuild() {
 }
 // Pro Build ein paar nutzerfreundliche Zeilen (zweisprachig, neueste zuerst).
 const CHANGELOG = [
+  { build: 206, de: ['Marktwerte: zuvor fälschlich als „kein Wert" gemerkte Alben werden einmalig zurückgesetzt und laden ihre Preise erneut'], en: ['Market values: albums wrongly remembered as "no value" are reset once and reload their prices'] },
   { build: 205, de: ['Marktwerte werden jetzt zuverlässig geladen: schonender, langsamer Abruf (kein Discogs-Limit mehr), und bei Überlastung bleiben Alben nicht fälschlich leer – sie werden später nachgeladen'], en: ['Market values now load reliably: gentler, slower fetching (no more Discogs rate-limit), and overloaded albums are no longer stuck empty — they fill in later'] },
   { build: 204, de: ['Marktwert pro Platte: auf der Platten-Übersicht steht jetzt der geschätzte Wert, und in der Sammlung kannst du nach „Wert (hoch → niedrig)" sortieren'], en: ['Per-record value: each record page now shows its estimated value, and you can sort your collection by "Value (high → low)"'] },
   { build: 203, de: ['Profilbild-Fehler behoben: iPhone-Fotos (HEIC) werden jetzt richtig verarbeitet, und „gespeichert" erscheint nur, wenn es wirklich gespeichert wurde'], en: ['Profile picture fix: iPhone (HEIC) photos are now handled correctly, and "saved" only shows when it really saved'] },
@@ -2823,6 +2824,19 @@ const PRICE_TTL = 7 * 24 * 3600 * 1000; // 7 Tage
 function readPriceCache() { try { return JSON.parse(localStorage.getItem(PRICE_CACHE_KEY)) || {}; } catch { return {}; } }
 function writePriceCache(c) { try { localStorage.setItem(PRICE_CACHE_KEY, JSON.stringify(c)); } catch { /* voll */ } }
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Einmalige Bereinigung: Durch den alten 429-Bug wurden fehlgeschlagene Abrufe als
+// „kein Wert" (min: null) gecacht und blockierten 7 Tage lang jeden neuen Versuch.
+// Diese Einträge einmal entfernen, damit die betroffenen Alben ihre Preise neu laden.
+(function pruneNullPrices() {
+  try {
+    if (localStorage.getItem('vinyl.pricecache.pruned') === '1') return;
+    const c = readPriceCache(); let changed = false;
+    for (const k of Object.keys(c)) { if (!c[k] || c[k].min == null) { delete c[k]; changed = true; } }
+    if (changed) writePriceCache(c);
+    localStorage.setItem('vinyl.pricecache.pruned', '1');
+  } catch { /* egal */ }
+})();
 
 // Fehlende Einzelpreise SANFT nachladen – zentral, damit Wert-Leiste und Galerie-Sortierung
 // denselben schonenden Takt nutzen. Discogs erlaubt ~60 Anfragen/Minute, darum sequenziell
