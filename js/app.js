@@ -20,7 +20,7 @@ import {
   fetchNotifications, fetchUnreadCount, markNotificationsRead,
   sendFeedback,
 } from './store.js';
-import { lookupBarcode, fetchTracklist, fetchReleaseInfo, fetchItunesTracklist, fetchSongPreview, fetchItunesSongs, discogsSearch, fetchCoverArt, fetchCoverCandidates, fetchVinylColors, fetchPriceRange, fetchGenre, fetchDiscogsCollection, normTitle, isTransientError } from './api.js';
+import { lookupBarcode, fetchTracklist, fetchReleaseInfo, fetchItunesTracklist, fetchSongPreview, fetchItunesSongs, discogsSearch, fetchCoverArt, fetchCoverCandidates, fetchReleaseCover, fetchVinylColors, fetchPriceRange, fetchGenre, fetchDiscogsCollection, normTitle, isTransientError } from './api.js';
 import { initAuth, getUser, getProfile, updateProfile, updateProfileAwait, requireAuth, openAuth, signOut, changePassword, changeEmail, sendPasswordReset, deleteAccount, uploadProfileImage } from './auth.js';
 import { startScanner, stopScanner, isRunning, isSupported } from './scanner.js';
 import { t as tr, applyI18n, getLang, setLang } from './i18n.js';
@@ -140,6 +140,7 @@ function appBuild() {
 }
 // Pro Build ein paar nutzerfreundliche Zeilen (zweisprachig, neueste zuerst).
 const CHANGELOG = [
+  { build: 207, de: ['Falsche Album-Cover behoben: beim Hinzufügen wird ein „schöneres" Cover nur noch übernommen, wenn es wirklich zum Album passt; bestehende falsche Cover werden einmalig automatisch korrigiert'], en: ['Fixed wrong album covers: a "nicer" cover is only used when it truly matches the album; existing wrong covers are corrected once automatically'] },
   { build: 206, de: ['Marktwerte: zuvor fälschlich als „kein Wert" gemerkte Alben werden einmalig zurückgesetzt und laden ihre Preise erneut'], en: ['Market values: albums wrongly remembered as "no value" are reset once and reload their prices'] },
   { build: 205, de: ['Marktwerte werden jetzt zuverlässig geladen: schonender, langsamer Abruf (kein Discogs-Limit mehr), und bei Überlastung bleiben Alben nicht fälschlich leer – sie werden später nachgeladen'], en: ['Market values now load reliably: gentler, slower fetching (no more Discogs rate-limit), and overloaded albums are no longer stuck empty — they fill in later'] },
   { build: 204, de: ['Marktwert pro Platte: auf der Platten-Übersicht steht jetzt der geschätzte Wert, und in der Sammlung kannst du nach „Wert (hoch → niedrig)" sortieren'], en: ['Per-record value: each record page now shows its estimated value, and you can sort your collection by "Value (high → low)"'] },
@@ -1153,7 +1154,8 @@ async function addPreviewTo(list) {
   const item = { ...previewResult };
   const dup = findDuplicate(item.artist, item.title, item.barcode);
   if (dup && !confirm(tr('confirm.duplicate', { title: (item.title || dup.item.title || '').trim(), list: tr(dup.list === 'collection' ? 'dup.collection' : 'dup.wishlist') }))) return;
-  // Bevorzugt offizielles Apple/iTunes-Artwork (saubere Grafik statt Foto); Discogs als Fallback.
+  // Sauberes Apple/iTunes-Artwork NUR übernehmen, wenn es zum Album passt (geprüft) –
+  // sonst das korrekte Discogs-Cover behalten.
   const clean = await fetchCoverArt(item.artist, item.title);
   if (clean) item.coverUrl = clean;
   addItem(list, {
@@ -1165,6 +1167,43 @@ async function addPreviewTo(list) {
   });
   closeDetail();
   toast(list === 'collection' ? tr('toast.addedToCollection') : tr('toast.addedToWishlist'));
+}
+
+// Einmalige Reparatur: durch den alten Bug falsch zugeordnete Cover korrigieren.
+// Pro Album zuerst ein geprüftes iTunes-Cover (kostenlos, kein Rate-Limit); findet sich
+// keins, das echte Discogs-Pressungs-Cover. Sanft (~0,9 s), 429 überspringt nur das Album
+// und setzt den „fertig"-Merker NICHT (nächster Start macht weiter). Eigene Daten, über das
+// Cover-Menü jederzeit änderbar.
+let coverRepairRunning = false;
+async function repairCoversOnce() {
+  if (coverRepairRunning) return;
+  try { if (localStorage.getItem('vinyl.coversrepaired') === '1') return; } catch { return; }
+  if (!getUser()) return;
+  const coll = getList('collection');
+  if (!coll.length) { try { localStorage.setItem('vinyl.coversrepaired', '1'); } catch { /* egal */ } return; }
+  coverRepairRunning = true;
+  let changed = 0, sawTransient = false, since = 0;
+  try {
+    for (const it of coll) {
+      if (!it || (!it.artist && !it.title)) continue;
+      let cover = null;
+      try { cover = await fetchCoverArt(it.artist, it.title); } catch { /* iTunes-Fehler ignorieren */ }
+      if (!cover && it.source === 'discogs' && it.sourceId) {
+        try { cover = await fetchReleaseCover(it); }
+        catch (e) { if (isTransientError(e)) { sawTransient = true; continue; } }
+      }
+      if (cover && cover !== it.coverUrl) {
+        const fresh = getList('collection').find((x) => x.id === it.id);
+        if (fresh) { updateItem('collection', it.id, { coverUrl: cover }); changed++; }
+        if (++since >= 8) { since = 0; if (currentView === 'collection') { renderList('collection'); renderCounts(); } }
+      }
+      await sleepMs(900);
+    }
+  } finally {
+    coverRepairRunning = false;
+    if (changed) { if (currentView === 'collection') { renderList('collection'); renderCounts(); } if (currentView === 'settings') renderProfile(); }
+    if (!sawTransient) { try { localStorage.setItem('vinyl.coversrepaired', '1'); } catch { /* egal */ } }
+  }
 }
 
 function renderAlbumInfo(info) {
@@ -4794,5 +4833,6 @@ initAuth({
     if (currentView === 'home') renderHome();
     else if (currentView === 'collection') { renderList('collection'); renderCounts(); }
     else if (currentView === 'settings') { renderProfile(); renderPlaylists(); renderList('wishlist'); }
+    if (user) repairCoversOnce(); // einmalig falsch zugeordnete Cover korrigieren
   },
 });

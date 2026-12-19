@@ -278,15 +278,34 @@ export async function searchByText(query) {
 
 // Hochauflösendes Cover über die iTunes/Apple-Datenbank (kein Key, CORS ok).
 // Liefert eine 600px-Cover-URL oder null.
+// Sauberes iTunes-Cover – aber NUR, wenn es wirklich zum gesuchten Album passt
+// (Interpret + Titel). Sonst null, damit das korrekte Discogs-Cover erhalten bleibt.
+// Vorher wurde blind der erste Treffer genommen → viele falsche Cover (Tribute/falsches Album).
 export async function fetchCoverArt(artist, title) {
   const term = `${artist || ''} ${title || ''}`.trim();
-  if (!term) return null;
+  const wantT = normTitle(title), wantA = normTitle(artist);
+  if (!term || !wantT) return null;
   try {
-    const d = await itunesProxy('search', { entity: 'album', limit: 1, term });
-    const a = d.results && d.results[0];
-    if (a && a.artworkUrl100) return a.artworkUrl100.replace('100x100bb', '600x600bb');
+    const d = await itunesProxy('search', { entity: 'album', limit: 10, term });
+    for (const a of (d.results || [])) {
+      if (!a.artworkUrl100) continue;
+      const cn = normTitle(a.collectionName), an = normTitle(a.artistName);
+      const titleOk = cn === wantT || (cn && (cn.includes(wantT) || wantT.includes(cn)) && Math.abs(cn.length - wantT.length) <= 8);
+      const artistOk = !wantA || an === wantA || an.includes(wantA) || wantA.includes(an);
+      if (titleOk && artistOk) return a.artworkUrl100.replace('100x100bb', '600x600bb');
+    }
   } catch { /* ignorieren */ }
   return null;
+}
+
+// Das echte Cover der Discogs-Pressung (das Album, das der Nutzer ausgewählt hat).
+// Garantiert passend; wirft bei vorübergehenden Fehlern (429) weiter.
+export async function fetchReleaseCover(item) {
+  if (!item || item.source !== 'discogs' || !item.sourceId) return null;
+  const d = await discogsProxy('release', { id: item.sourceId });
+  const imgs = (d && d.images) || [];
+  const primary = imgs.find((i) => i.type === 'primary') || imgs[0];
+  return (primary && (primary.uri || primary.resource_url)) || null;
 }
 
 // Mehrere Cover-Kandidaten für ein konkretes Album (zum Auswählen).
