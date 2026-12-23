@@ -58,6 +58,8 @@ function toRow(item, list, u) {
     source: item.source || null,
     source_id: item.sourceId || null,
     master_id: item.masterId || null,
+    disc_photo_url: item.discPhotoUrl || null,
+    vinyl_color: item.vinylColor || null,
     added_at: new Date(item.addedAt || Date.now()).toISOString(),
   };
 }
@@ -75,6 +77,7 @@ function fromRow(r) {
     tags: Array.isArray(r.tags) ? r.tags : [],
     photos: Array.isArray(r.photos) ? r.photos : [],
     source: r.source || '', sourceId: r.source_id || '', masterId: r.master_id || 0,
+    discPhotoUrl: r.disc_photo_url || '', vinylColor: r.vinyl_color || '',
   };
 }
 
@@ -96,7 +99,7 @@ export function addItem(list, item) {
     mediaCond: '', sleeveCond: '',
     location: '', lentTo: '', lentAt: 0,
     purchaseDate: '', purchasePlace: '', tags: [], photos: [],
-    source: 'manual', sourceId: '',
+    source: 'manual', sourceId: '', discPhotoUrl: '', vinylColor: '',
     ...item,
   };
   const u = uid();

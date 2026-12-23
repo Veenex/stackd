@@ -261,7 +261,7 @@
           <span class="legal-dot">·</span>
           <button type="button" id="btn-credits" class="link-btn" data-i18n="legal.sources">Data sources</button>
         </div>
-        <p class="hint profile-version">Discend · Build 211</p>
+        <p class="hint profile-version">Discend · Build 212</p>
         </div><!-- /ptab-profile -->
 
         <div id="ptab-playlist" class="ptab-panel">
@@ -354,6 +354,7 @@
           <div class="dp-cover" id="dp-cover"></div>
         </div>
         <button id="dp-newcover" class="link-btn dp-newcover" data-i18n="dp.changeCover">Change cover</button>
+        <button id="dp-newdisc" class="link-btn dp-newcover" hidden data-i18n="disc.choose">Choose record photo</button>
         <h2 class="dp-title" id="dp-title"></h2>
         <p class="dp-artist" id="dp-artist"></p>
         <p class="dp-meta" id="dp-meta"></p>
@@ -1129,6 +1130,17 @@
       </div>
       <div id="cover-grid" class="cover-grid"></div>
       <p id="cover-status" class="hint"></p>
+    </div>
+  </dialog>
+
+  <dialog id="disc-dialog">
+    <div class="cover-pick">
+      <div class="cover-pick-head">
+        <span data-i18n="dlg.chooseDisc">Which photo shows your record?</span>
+        <button type="button" id="btn-disc-close" class="dialog-close" data-i18n-aria="a11y.close" aria-label="Close">×</button>
+      </div>
+      <div id="disc-grid" class="cover-grid"></div>
+      <p id="disc-status" class="hint"></p>
     </div>
   </dialog>
 

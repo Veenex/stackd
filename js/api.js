@@ -500,8 +500,15 @@ export async function fetchReleaseMedia(id) {
   const formatText = (d.formats || [])
     .map((f) => [f.qty && f.qty !== '1' ? f.qty + '×' : '', f.name, ...(f.descriptions || [])].filter(Boolean).join(' '))
     .filter(Boolean).join(' · ');
+  // Vinyl-Farbe dieser Pressung aus formats[].text (z. B. „Red With Black Splatter")
+  let color = null;
+  for (const f of (d.formats || [])) {
+    if (f.name && !/vinyl/i.test(f.name)) continue;
+    const c = parseVinylColor(f.text || '');
+    if (c) { color = c; break; }
+  }
   return {
-    coverUrl, photos, price,
+    coverUrl, photos, price, color,
     country: d.country || '', year: String(d.year || '').slice(0, 4),
     catno: (d.labels && d.labels[0] && d.labels[0].catno) || '',
     label: (d.labels && d.labels[0] && d.labels[0].name) || '',

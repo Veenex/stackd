@@ -93,12 +93,17 @@ function switchView(view) {
 $$('.tab').forEach((tab) => {
   tab.addEventListener('click', () => {
     const view = tab.dataset.view;
-    const detailWasOpen = !detailPage.classList.contains('hidden');
-    if (detailWasOpen) closeDetail();
-    if (!document.getElementById('user-page').classList.contains('hidden')) closeUserProfile();
+    // Egal welches Overlay (Albumseite, Platten-Übersicht, fremdes Profil, Regal-Galerie)
+    // offen ist – ein Tipp auf die Leiste schließt es und führt zur jeweiligen Seite.
+    const overlayWasOpen = OVERLAY_SELS.some((s) => { const o = $(s); return o && !o.classList.contains('hidden'); });
+    if (!detailPage.classList.contains('hidden')) closeDetail();
+    if (!$('#user-page').classList.contains('hidden')) closeUserProfile();
+    if (!$('#record-page').classList.contains('hidden')) { $('#record-page').classList.add('hidden'); recordCtx = null; }
+    if (!$('#up-grid-page').classList.contains('hidden')) $('#up-grid-page').classList.add('hidden');
+    document.body.style.overflow = '';
     // Gast-Modus: Sammeln/Scannen/Profil nur für angemeldete Nutzer
     if (['add', 'collection', 'settings'].includes(view) && !getUser()) { openAuth('login'); return; }
-    if (view === currentView && !detailWasOpen) {
+    if (view === currentView && !overlayWasOpen) {
       // erneutes Antippen des aktiven Tabs
       if (view === 'settings') setProfileTab('profile');
       if (view === 'search') { focusSearch(); return; } // 2. Klick auf Lupe → direkt tippen
@@ -140,6 +145,7 @@ function appBuild() {
 }
 // Pro Build ein paar nutzerfreundliche Zeilen (zweisprachig, neueste zuerst).
 const CHANGELOG = [
+  { build: 212, de: ['Echtes Platten-Foto: Tippe auf „Plattenfoto wählen" und nimm aus den Community-Fotos das, das deine Platte zeigt – sie dreht sich dann als echte Scheibe auf der Albumseite.', 'Farbige Pressungen färben die Platte jetzt automatisch (z. B. rotes Splatter).', 'In der Pressungsliste schaut hinter jedem Cover die Platte hervor.', 'Ein Tipp auf ein Symbol in der unteren Leiste bringt dich jetzt immer zurück zur jeweiligen Startseite.'], en: ['Real record photo: tap "Choose record photo" and pick the community photo that shows your record — it then spins as a real disc on the album page.', 'Coloured pressings now tint the record automatically (e.g. red splatter).', 'In the pressings list a record now peeks out behind every cover.', 'Tapping a bottom-bar icon now always takes you back to that section.'] },
   { build: 211, de: ['Pressung wählen: Die Albumseite zeigt jetzt alle Pressungen – mit „Das ist meins" wählst du deine, und Cover + Marktwert passen sich dieser Pressung an. Der Marktwert steht jetzt auch oben auf der Albumseite.'], en: ['Choose your pressing: the album page now lists every pressing — tap "This is mine" and the cover + market value switch to that pressing. The market value is now shown on the album page too.'] },
   { build: 210, de: ['Vinyl-Platte auf der Albumseite sitzt jetzt mittig und dreht sich langsam'], en: ['Vinyl record on the album page is now centered and slowly spins'] },
   { build: 209, de: ['Albumseite schöner: Hinter dem Cover schaut jetzt eine Vinyl-Platte hervor (mit Rillen, Label und Glanz)'], en: ['Nicer album page: a vinyl record now peeks out from behind the cover (with grooves, label and shine)'] },
@@ -589,6 +595,24 @@ function setVinylColor(css) {
   const el = $('#dp-vinyl'); if (el) el.style.setProperty('--vinyl', css || '#1a1a1a');
 }
 
+// Foto-Kandidaten der aktuell gezeigten Pressung (für den Platten-Foto-Picker)
+let dpPhotos = [];
+
+// Große Scheibe setzen: echtes Pressungs-Foto ODER gezeichnete Scheibe in der Pressungs-Farbe
+function setDiscVisual(entry) {
+  const v = $('#dp-vinyl'); if (!v) return;
+  const disc = v.querySelector('.disc');
+  const photo = entry && entry.discPhotoUrl;
+  if (photo) {
+    v.classList.add('has-photo');
+    if (disc) disc.style.setProperty('--disc-img', `url("${photo}")`);
+  } else {
+    v.classList.remove('has-photo');
+    if (disc) disc.style.removeProperty('--disc-img');
+    setVinylColor(entry && entry.vinylColor ? entry.vinylColor : '#0f0f12');
+  }
+}
+
 // Vinyl-Scheibe + farbige Varianten anzeigen, die das Album anbietet
 async function renderDiscs(item) {
   const wrap = $('#dp-variants');
@@ -703,7 +727,7 @@ async function renderPressings(entry) {
       ? `<span class="dp-press-mine">${tr('pressing.selected')}</span>`
       : `<button type="button" class="dp-press-pick" data-id="${escapeHtml(p.id)}">${tr('pressing.mine')}</button>`;
     return `<div class="dp-press-row${mine ? ' is-mine' : ''}">
-        <div class="dp-press-thumb">${thumb}</div>
+        <div class="dp-press-thumb"><span class="dp-press-disc" aria-hidden="true"></span>${thumb}</div>
         <div class="dp-press-meta"><span class="dp-press-title">${escapeHtml(p.format || p.title || '')}</span><span class="dp-press-sub">${escapeHtml(sub)}</span></div>
         ${action}
       </div>`;
@@ -731,17 +755,21 @@ async function choosePressing(id, btn) {
     year: media.year || entry.year,
     label: media.label || entry.label,
     format: media.formatText || entry.format,
+    vinylColor: media.color ? media.color.css : '', // Plattenfarbe dieser Pressung
+    discPhotoUrl: '', // altes Foto gehörte zur vorigen Pressung
     pressingChosen: true,
   };
   let fresh;
   if (owned) { updateItem(editing.list, editing.id, patch); fresh = getList(editing.list).find((i) => i.id === editing.id) || { ...entry, ...patch }; }
   else { Object.assign(previewResult, patch); fresh = previewResult; }
+  dpPhotos = media.photos || []; // für den Platten-Foto-Picker bereithalten
   // Ansicht gezielt aktualisieren (ohne Scroll/Tracklist neu zu laden)
   setDetailCover(fresh.coverUrl);
   $('#dp-meta').textContent = [fresh.year, fresh.label, fresh.format].filter(Boolean).join('  ·  ');
+  setDiscVisual(fresh);
   renderDetailValue(fresh);
   renderPressings(fresh);
-  toast(tr('pressing.applied'));
+  toast(media.color ? tr('pressing.applied') + ' · ' + media.color.name : tr('pressing.applied'));
 }
 
 function openDetail(list, id) {
@@ -756,6 +784,9 @@ function openDetail(list, id) {
   $('#dp-title').textContent = item.title || tr('misc.untitled');
   $('#dp-artist').textContent = item.artist || '(unbekannt)';
   $('#dp-meta').textContent = [item.year, item.label, item.format].filter(Boolean).join('  ·  ');
+  dpPhotos = [];
+  setDiscVisual(item);
+  $('#dp-newdisc').hidden = !(item.source === 'discogs' && item.sourceId);
   renderDetailValue(item);
   renderPressings(item);
 
@@ -1227,6 +1258,9 @@ function openPreview(result) {
   $('#dp-title').textContent = result.title || tr('misc.untitled');
   $('#dp-artist').textContent = result.artist || '';
   $('#dp-meta').textContent = [result.year, result.label, result.format].filter(Boolean).join('  ·  ');
+  dpPhotos = [];
+  setDiscVisual(result);
+  $('#dp-newdisc').hidden = !(result.source === 'discogs' && result.sourceId);
   renderDetailValue(result);
   renderPressings(result);
   setListenLinks(encodeURIComponent(`${result.artist || ''} ${result.title || ''}`.trim()));
@@ -1948,6 +1982,39 @@ $('#dp-add-wishlist').addEventListener('click', () => addPreviewTo('wishlist'));
 
 $('#dp-newcover').addEventListener('click', openCoverPicker);
 $('#btn-cover-close').addEventListener('click', () => $('#cover-dialog').close());
+
+$('#dp-newdisc').addEventListener('click', openDiscPicker);
+$('#btn-disc-close').addEventListener('click', () => $('#disc-dialog').close());
+
+// Echtes Platten-Foto wählen: Community-Fotos der aktuellen Pressung zeigen, eins antippen.
+async function openDiscPicker() {
+  const entry = editing ? getList(editing.list).find((i) => i.id === editing.id) : previewResult;
+  if (!entry || entry.source !== 'discogs' || !entry.sourceId) return;
+  const grid = $('#disc-grid'); grid.innerHTML = '';
+  $('#disc-status').textContent = tr('disc.searching');
+  $('#disc-dialog').showModal();
+  let photos = dpPhotos;
+  if (!photos.length) {
+    try { const m = await fetchReleaseMedia(entry.sourceId); photos = (m && m.photos) || []; dpPhotos = photos; }
+    catch { $('#disc-status').textContent = tr('pressing.later'); return; }
+  }
+  if (!photos.length) { $('#disc-status').textContent = tr('disc.none'); return; }
+  $('#disc-status').textContent = '';
+  const current = entry.discPhotoUrl || '';
+  const drawn = `<button type="button" class="disc-opt-drawn${current ? '' : ' active'}" data-url="">${tr('disc.drawn')}</button>`;
+  grid.innerHTML = drawn + photos
+    .map((u) => `<button type="button" class="${u === current ? 'active' : ''}" data-url="${escapeHtml(u)}"><img src="${escapeHtml(u)}" alt="" loading="lazy" onerror="this.parentElement.remove()" /></button>`)
+    .join('');
+  grid.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+    const url = b.dataset.url || '';
+    if (editing) updateItem(editing.list, editing.id, { discPhotoUrl: url });
+    else if (previewResult) previewResult.discPhotoUrl = url;
+    const fresh = editing ? getList(editing.list).find((i) => i.id === editing.id) : previewResult;
+    setDiscVisual(fresh);
+    $('#disc-dialog').close();
+    toast(tr('toast.discChanged'));
+  }));
+}
 
 async function openCoverPicker() {
   if (!editing) return;
