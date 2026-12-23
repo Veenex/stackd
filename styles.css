@@ -638,6 +638,13 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 .dp-vinyl.has-photo::before { opacity: .6; } /* Glanz auf Foto dezenter */
 .dp-newcover { display: block; margin: 0 auto 4px; }
 
+/* Reiter-Leiste auf der Albumseite (Übersicht / Pressungen / Bewertungen) */
+.dp-tabs { display: flex; gap: 4px; margin: 14px 16px 12px; padding: 4px; background: var(--surface-2); border-radius: 999px; }
+.dp-tab { flex: 1 1 0; min-width: 0; padding: 9px 6px; border: none; background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; border-radius: 999px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dp-tab.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+.dp-tab[hidden] { display: none; }
+.dtab-hide { display: none !important; }
+
 /* Marktwert oben auf der Albumseite */
 .dp-value-box { display: flex; flex-direction: column; align-items: center; gap: 1px; margin: 8px 0 2px; }
 .dp-value-label { font-size: 11px; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }

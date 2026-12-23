@@ -261,7 +261,7 @@
           <span class="legal-dot">·</span>
           <button type="button" id="btn-credits" class="link-btn" data-i18n="legal.sources">Data sources</button>
         </div>
-        <p class="hint profile-version">Discend · Build 213</p>
+        <p class="hint profile-version">Discend · Build 214</p>
         </div><!-- /ptab-profile -->
 
         <div id="ptab-playlist" class="ptab-panel">
@@ -373,22 +373,28 @@
         </div>
       </div>
 
-      <div class="dp-section hidden" id="dp-pressings-section">
+      <div class="dp-tabs" id="dp-tabs" role="tablist">
+        <button type="button" class="dp-tab active" data-dtab="overview" data-i18n="dptab.overview">Overview</button>
+        <button type="button" class="dp-tab" data-dtab="pressings" data-i18n="dptab.pressings">Pressings</button>
+        <button type="button" class="dp-tab" data-dtab="ratings" data-i18n="dptab.ratings">Ratings</button>
+      </div>
+
+      <div class="dp-section hidden" id="dp-pressings-section" data-dtab="pressings">
         <span class="dp-label" data-i18n="lbl.pressings">Pressings</span>
         <div id="dp-pressings" class="dp-pressings"></div>
       </div>
 
-      <div class="dp-section" id="dp-community-section">
+      <div class="dp-section" id="dp-community-section" data-dtab="ratings">
         <span class="dp-label" data-i18n="lbl.ratings">Ratings</span>
         <div id="dp-community"></div>
       </div>
 
-      <div class="dp-section hidden" id="dp-info-section">
+      <div class="dp-section hidden" id="dp-info-section" data-dtab="overview">
         <span class="dp-label" data-i18n="lbl.info">Info</span>
         <div id="dp-info"></div>
       </div>
 
-      <div class="dp-section">
+      <div class="dp-section" id="dp-tracklist-section" data-dtab="overview">
         <div class="dp-tracklist-head">
           <span class="dp-label" data-i18n="lbl.tracklist">Tracklist</span>
           <button id="dp-playall" class="playall-btn" hidden>
@@ -399,12 +405,12 @@
         <p id="dp-tracklist-status" class="hint"></p>
       </div>
 
-      <div class="dp-section" id="dp-reviews-section">
+      <div class="dp-section" id="dp-reviews-section" data-dtab="ratings">
         <span class="dp-label" data-i18n="lbl.reviews">Reviews</span>
         <div id="dp-reviews"></div>
       </div>
 
-      <div class="dp-section" id="dp-comments-section">
+      <div class="dp-section" id="dp-comments-section" data-dtab="ratings">
         <span class="dp-label" data-i18n="lbl.albumComments">Comments</span>
         <div id="dp-comments"></div>
         <div class="ac-compose">

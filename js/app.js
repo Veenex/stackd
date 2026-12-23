@@ -145,6 +145,7 @@ function appBuild() {
 }
 // Pro Build ein paar nutzerfreundliche Zeilen (zweisprachig, neueste zuerst).
 const CHANGELOG = [
+  { build: 214, de: ['Albumseite aufgeräumt: oben gibt es jetzt Reiter („Übersicht", „Pressungen", „Bewertungen") – du tippst drauf und siehst nur den jeweiligen Bereich, statt einer langen Liste.', 'Pressungen werden erst geladen, wenn du den Reiter öffnest – dadurch laden Tracklist und Preis zuverlässiger (kein „später erneut versuchen" mehr).'], en: ['Tidier album page: tabs at the top ("Overview", "Pressings", "Ratings") — tap one to see just that section instead of one long list.', 'Pressings now load only when you open their tab, so the tracklist and price load more reliably.'] },
   { build: 213, de: ['Pressungen sehen jetzt aus wie echt: jede Pressung bekommt ihre richtige Plattenfarbe (rot, silber, splatter …), einen sauberen Namen (z. B. „Silber · Limitiert · Reissue") und ein „Limitiert auf …"-Abzeichen. Die Details werden beim Öffnen automatisch nachgeladen.'], en: ['Pressings now look real: each pressing shows its true record colour (red, silver, splatter …), a clean name (e.g. "Silver · Limited · Reissue") and a "Limited to …" badge. Details load automatically.'] },
   { build: 212, de: ['Echtes Platten-Foto: Tippe auf „Plattenfoto wählen" und nimm aus den Community-Fotos das, das deine Platte zeigt – sie dreht sich dann als echte Scheibe auf der Albumseite.', 'Farbige Pressungen färben die Platte jetzt automatisch (z. B. rotes Splatter).', 'In der Pressungsliste schaut hinter jedem Cover die Platte hervor.', 'Ein Tipp auf ein Symbol in der unteren Leiste bringt dich jetzt immer zurück zur jeweiligen Startseite.'], en: ['Real record photo: tap "Choose record photo" and pick the community photo that shows your record — it then spins as a real disc on the album page.', 'Coloured pressings now tint the record automatically (e.g. red splatter).', 'In the pressings list a record now peeks out behind every cover.', 'Tapping a bottom-bar icon now always takes you back to that section.'] },
   { build: 211, de: ['Pressung wählen: Die Albumseite zeigt jetzt alle Pressungen – mit „Das ist meins" wählst du deine, und Cover + Marktwert passen sich dieser Pressung an. Der Marktwert steht jetzt auch oben auf der Albumseite.'], en: ['Choose your pressing: the album page now lists every pressing — tap "This is mine" and the cover + market value switch to that pressing. The market value is now shown on the album page too.'] },
@@ -614,6 +615,35 @@ function setDiscVisual(entry) {
   }
 }
 
+// ---------- Albumseite: Reiter (Übersicht / Pressungen / Bewertungen) ----------
+let detailTab = 'overview';
+let pressingsLoaded = false; // Pressungen erst beim Antippen laden (schont das Limit)
+function currentDetailEntry() {
+  return editing ? getList(editing.list).find((i) => i.id === editing.id) : previewResult;
+}
+function setDetailTab(tab) {
+  detailTab = tab;
+  $$('#dp-tabs .dp-tab').forEach((b) => b.classList.toggle('active', b.dataset.dtab === tab));
+  $$('.dp-section[data-dtab]').forEach((el) => el.classList.toggle('dtab-hide', el.dataset.dtab !== tab));
+  const sc = $('#detail-scroll'); if (sc) sc.scrollTop = 0;
+  if (tab === 'pressings' && !pressingsLoaded) {
+    pressingsLoaded = true;
+    const entry = currentDetailEntry();
+    if (entry) renderPressings(entry);
+  }
+}
+$$('#dp-tabs .dp-tab').forEach((b) => b.addEventListener('click', () => setDetailTab(b.dataset.dtab)));
+
+// Reiter für ein geöffnetes Album vorbereiten: Pressungen-Reiter nur bei Discogs,
+// Start immer auf „Übersicht", Pressungen werden faul (lazy) geladen.
+function initDetailTabs(entry) {
+  pressingsLoaded = false;
+  const hasPressings = !!(entry && entry.source === 'discogs' && entry.masterId);
+  const pTab = $('#dp-tabs .dp-tab[data-dtab="pressings"]');
+  if (pTab) pTab.hidden = !hasPressings;
+  setDetailTab('overview');
+}
+
 // Vinyl-Scheibe + farbige Varianten anzeigen, die das Album anbietet
 async function renderDiscs(item) {
   const wrap = $('#dp-variants');
@@ -781,8 +811,13 @@ async function renderPressings(entry) {
   };
   paint(true);
 
-  // Details fehlender Zeilen gedrosselt nachladen und einzeln aktualisieren
-  const todo = list.filter((p) => !(cache[p.id] && (Date.now() - cache[p.id].at) < PRESS_TTL)).slice(0, 40);
+  // Details fehlender Zeilen NACHRANGIG nachladen: Discogs erlaubt nur ~60/min,
+  // daher erst Tracklist/Preis laufen lassen, dann sanft (2 parallel, Pausen)
+  // und bei Limit (429) kurz warten statt weiter zu hämmern.
+  const todo = list.filter((p) => !(cache[p.id] && (Date.now() - cache[p.id].at) < PRESS_TTL)).slice(0, 30);
+  const doneHead = () => { if (reqId === pressReq) { const c = $('.dp-press-count'); if (c) c.textContent = tr('pressing.count', { n: list.length }); } };
+  if (!todo.length) { doneHead(); return; }
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const updateRow = (p) => {
     const det = cache[p.id]; if (!det) return;
     const row = box.querySelector(`.dp-press-row[data-row="${CSS.escape(p.id)}"]`); if (!row) return;
@@ -794,17 +829,29 @@ async function renderPressings(entry) {
       row.querySelector('.dp-press-meta').appendChild(b);
     }
   };
-  for (let i = 0; i < todo.length; i += 4) {
+  await sleep(1200); // Tracklist + Preis zuerst laden lassen
+  for (let i = 0; i < todo.length; i += 2) {
     if (reqId !== pressReq) return; // Album gewechselt -> abbrechen
-    await Promise.all(todo.slice(i, i + 4).map(async (p) => {
+    const batch = todo.slice(i, i + 2);
+    let tries = 0;
+    for (;;) {
       try {
-        const det = await fetchPressingDetail(p.id);
-        if (det) { cache[p.id] = { ...det, at: Date.now() }; if (reqId === pressReq) updateRow(p); }
-      } catch { /* einzelne Pressung darf fehlschlagen */ }
-    }));
+        await Promise.all(batch.map(async (p) => {
+          try {
+            const det = await fetchPressingDetail(p.id);
+            if (det) { cache[p.id] = { ...det, at: Date.now() }; if (reqId === pressReq) updateRow(p); }
+          } catch (e) { if (isTransientError(e)) throw e; /* dauerhafter Einzelfehler: Zeile überspringen */ }
+        }));
+        break;
+      } catch (e) {
+        if (isTransientError(e) && tries < 2) { tries++; await sleep(5000); if (reqId !== pressReq) return; continue; }
+        writePressCache(cache); doneHead(); return; // Limit hält an -> Rest bleibt Standard
+      }
+    }
     writePressCache(cache);
+    await sleep(450); // sanfte Pause zwischen den Häppchen
   }
-  if (reqId === pressReq) { const c = $('.dp-press-count'); if (c) c.textContent = tr('pressing.count', { n: list.length }); }
+  doneHead();
 }
 
 // Eine Pressung als „meine" übernehmen: echtes Cover + Infos + passender Preis.
@@ -860,7 +907,7 @@ function openDetail(list, id) {
   setDiscVisual(item);
   $('#dp-newdisc').hidden = !(item.source === 'discogs' && item.sourceId);
   renderDetailValue(item);
-  renderPressings(item);
+  initDetailTabs(item);
 
   setListenLinks(encodeURIComponent(`${item.artist || ''} ${item.title || ''}`.trim()));
   $('#dp-note').value = item.note || '';
@@ -1334,7 +1381,7 @@ function openPreview(result) {
   setDiscVisual(result);
   $('#dp-newdisc').hidden = !(result.source === 'discogs' && result.sourceId);
   renderDetailValue(result);
-  renderPressings(result);
+  initDetailTabs(result);
   setListenLinks(encodeURIComponent(`${result.artist || ''} ${result.title || ''}`.trim()));
   $('#dp-note').value = '';
   $('#dp-review').value = '';

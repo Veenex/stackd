@@ -466,9 +466,16 @@ export async function fetchVinylColors(item) {
 // Holt alle Seiten (bis 3) und filtert auf Vinyl, damit auch spätere
 // (z. B. farbige Jubiläums-)Pressungen dabei sind. Wirft bei vorübergehenden
 // Fehlern weiter (Aufrufer behandelt 429 gesondert).
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 export async function fetchPressings(item) {
   if (!item || item.source !== 'discogs' || !item.masterId) return [];
-  const first = await discogsProxy('versions', { id: item.masterId, per_page: 100 });
+  // Erste Seite mit einem sanften Wiederholversuch bei Limit (429)
+  let first;
+  for (let tries = 0; ; tries++) {
+    try { first = await discogsProxy('versions', { id: item.masterId, per_page: 100 }); break; }
+    catch (e) { if (isTransientError(e) && tries < 2) { await sleep(2500); continue; } throw e; }
+  }
   let versions = first.versions || [];
   const pages = Math.min((first.pagination && first.pagination.pages) || 1, 3);
   for (let p = 2; p <= pages; p++) {
