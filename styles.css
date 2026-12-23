@@ -549,7 +549,7 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
   padding: calc(60px + env(safe-area-inset-top)) 16px calc(80px + var(--safe-bottom));
   -webkit-overflow-scrolling: touch;
 }
-.dp-hero { position: relative; text-align: center; overflow: visible; }
+.dp-hero { position: relative; text-align: left; overflow: visible; }
 .dp-hero > *:not(.dp-hero-bg) { position: relative; z-index: 1; }
 /* Weichgezeichneter Farbverlauf des Covers – füllt randlos bis zu den Kanten
    und bis zum oberen Bildschirmrand (hinter die schwebenden Buttons). */
@@ -655,7 +655,7 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 .dtab-hide { display: none !important; }
 
 /* Marktwert oben auf der Albumseite */
-.dp-value-box { display: flex; flex-direction: column; align-items: center; gap: 1px; margin: 8px 0 2px; }
+.dp-value-box { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; margin: 8px 0 2px; }
 .dp-value-label { font-size: 11px; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
 .dp-value-amount { font-size: 26px; font-weight: 800; letter-spacing: -.01em; }
 .dp-value-sub { font-size: 11px; color: var(--muted); }
@@ -1156,11 +1156,11 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 .dp-title { font-size: 26px; font-weight: 800; margin: 0; line-height: 1.12; }
 .dp-artist { color: var(--indigo); margin: 5px 0 0; font-size: 15px; font-weight: 600; font-style: italic; }
 .dp-cond { color: var(--muted); margin: 6px 0 0; font-size: 12px; }
-.dp-hero-actions { display: flex; gap: 16px; justify-content: center; margin-top: 12px; }
+.dp-hero-actions { display: flex; gap: 16px; justify-content: flex-start; margin-top: 12px; }
 .dp-hero-actions .dp-newcover { display: inline-block; margin: 0; font-size: 12px; color: var(--muted); }
 .dp-cond:empty { display: none; }
 /* Streaming: Spotify + Apple Music als prominente Marken-Buttons, Rest als kleine Icons */
-.dp-listen { display: flex; gap: 8px; justify-content: center; align-items: center; margin-top: 16px; flex-wrap: wrap; }
+.dp-listen { display: flex; gap: 8px; justify-content: flex-start; align-items: center; margin-top: 16px; flex-wrap: wrap; }
 .listen-btn {
   padding: 9px 15px; border-radius: 999px;
   font-size: 13.5px; font-weight: 700; text-decoration: none; cursor: pointer;
