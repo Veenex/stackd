@@ -286,7 +286,7 @@ export async function fetchCoverArt(artist, title) {
   const wantT = normTitle(title), wantA = normTitle(artist);
   if (!term || !wantT) return null;
   try {
-    const d = await itunesProxy('search', { entity: 'album', limit: 10, term });
+    const d = await itunesProxy('search', { entity: 'album', limit: 20, term });
     for (const a of (d.results || [])) {
       if (!a.artworkUrl100) continue;
       const cn = normTitle(a.collectionName), an = normTitle(a.artistName);

@@ -145,6 +145,7 @@ function appBuild() {
 }
 // Pro Build ein paar nutzerfreundliche Zeilen (zweisprachig, neueste zuerst).
 const CHANGELOG = [
+  { build: 217, de: ['Saubere Cover statt Fotos: Beim Öffnen eines Albums wird ein fotografiertes Cover (schräg, mit Tisch im Hintergrund) automatisch durch das saubere 2D-Artwork von Apple ersetzt – sofern vorhanden. Beim Pressung-Wählen bleibt das saubere Cover erhalten.'], en: ['Clean covers instead of photos: when you open an album, a photographed sleeve (angled, with a table in the background) is automatically replaced by the clean 2D Apple artwork where available. Picking a pressing keeps the clean cover.'] },
   { build: 216, de: ['Albumseite jetzt linksbündig wie gewünscht: Jahr, Titel, Künstler und Wert stehen links ausgerichtet.'], en: ['Album page is now left-aligned as requested: year, title, artist and value are aligned to the left.'] },
   { build: 215, de: ['„Beliebt" und „Neu erschienen" auf der Startseite laden wieder zuverlässig (bei Ladefehler wird nun erneut versucht, statt leer zu bleiben).', 'Albumseite ruhiger und wie gewünscht aufgebaut: kleine Zeile Jahr · Label oben, großer Titel, Künstler – weniger Text.', 'Der weichgezeichnete Farbverlauf des Covers füllt jetzt randlos bis zu den Kanten und bis ganz nach oben.'], en: ['Home "Popular" and "New releases" load reliably again (retries on error instead of staying empty).', 'Calmer album header in the requested order: small year · label line on top, big title, artist — less text.', 'The blurred cover glow now fills edge to edge and all the way to the top.'] },
   { build: 214, de: ['Albumseite aufgeräumt: oben gibt es jetzt Reiter („Übersicht", „Pressungen", „Bewertungen") – du tippst drauf und siehst nur den jeweiligen Bereich, statt einer langen Liste.', 'Pressungen werden erst geladen, wenn du den Reiter öffnest – dadurch laden Tracklist und Preis zuverlässiger (kein „später erneut versuchen" mehr).'], en: ['Tidier album page: tabs at the top ("Overview", "Pressings", "Ratings") — tap one to see just that section instead of one long list.', 'Pressings now load only when you open their tab, so the tracklist and price load more reliably.'] },
@@ -617,6 +618,28 @@ function setDiscVisual(entry) {
   }
 }
 
+// Sauberes 2D-Cover sicherstellen: fotografierte Discogs-Hüllen (schräg, mit Tisch
+// im Hintergrund) durch das saubere Apple/iTunes-Artwork ersetzen. Läuft im
+// Hintergrund beim Öffnen; Apple-Cover (…mzstatic.com) werden übersprungen.
+let coverUpgradeToken = 0;
+async function upgradeCoverClean(entry) {
+  const token = ++coverUpgradeToken;
+  if (!entry || entry.source !== 'discogs') return;
+  const cur = entry.coverUrl || '';
+  if (/mzstatic\.com/.test(cur)) return; // bereits ein sauberes Apple-Cover
+  let clean = null;
+  try { clean = await fetchCoverArt(entry.artist, entry.title); } catch { /* ignorieren */ }
+  if (!clean || clean === cur) return;
+  if (token !== coverUpgradeToken) return; // inzwischen anderes Album geöffnet
+  if (editing && currentDetailEntry() === entry) {
+    updateItem(editing.list, editing.id, { coverUrl: clean });
+    renderList(editing.list);
+  } else if (previewResult === entry) {
+    previewResult.coverUrl = clean;
+  } else { return; }
+  setDetailCover(clean);
+}
+
 // ---------- Albumseite: Reiter (Übersicht / Pressungen / Bewertungen) ----------
 let detailTab = 'overview';
 let pressingsLoaded = false; // Pressungen erst beim Antippen laden (schont das Limit)
@@ -872,7 +895,9 @@ async function choosePressing(id, btn) {
   }
   const patch = {
     sourceId: id,
-    coverUrl: media.coverUrl || entry.coverUrl,
+    // Sauberes vorhandenes Cover behalten; Discogs-Primärbild (oft ein Foto der Hülle
+    // auf dem Tisch) NICHT übernehmen. Nur wenn gar kein Cover da ist, als Notnagel.
+    coverUrl: entry.coverUrl || media.coverUrl,
     year: media.year || entry.year,
     label: media.label || entry.label,
     format: media.formatText || entry.format,
@@ -910,6 +935,7 @@ function openDetail(list, id) {
   $('#dp-newdisc').hidden = !(item.source === 'discogs' && item.sourceId);
   renderDetailValue(item);
   initDetailTabs(item);
+  upgradeCoverClean(item);
 
   setListenLinks(encodeURIComponent(`${item.artist || ''} ${item.title || ''}`.trim()));
   $('#dp-note').value = item.note || '';
@@ -1384,6 +1410,7 @@ function openPreview(result) {
   $('#dp-newdisc').hidden = !(result.source === 'discogs' && result.sourceId);
   renderDetailValue(result);
   initDetailTabs(result);
+  upgradeCoverClean(result);
   setListenLinks(encodeURIComponent(`${result.artist || ''} ${result.title || ''}`.trim()));
   $('#dp-note').value = '';
   $('#dp-review').value = '';
