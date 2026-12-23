@@ -461,6 +461,54 @@ export async function fetchVinylColors(item) {
   return [...found.values()].slice(0, 8);
 }
 
+// Alle Pressungen (Versionen) eines Albums auflisten – für „Pressung wählen".
+// Liefert kompakte Anzeige-Infos pro Pressung. Vinyl zuerst. Wirft bei
+// vorübergehenden Fehlern weiter (Aufrufer behandelt 429 gesondert).
+export async function fetchPressings(item) {
+  if (!item || item.source !== 'discogs' || !item.masterId) return [];
+  const d = await discogsProxy('versions', { id: item.masterId, per_page: 100 });
+  const list = (d.versions || []).map((v) => ({
+    id: String(v.id || ''),
+    title: v.title || '',
+    format: v.format || (v.major_formats || []).join(', ') || '',
+    major: (v.major_formats || []),
+    year: String(v.released || v.year || '').slice(0, 4),
+    country: v.country || '',
+    catno: v.catno || '',
+    thumb: v.thumb || '',
+  })).filter((v) => v.id);
+  // Vinyl-Pressungen zuerst (Discend ist Vinyl-fokussiert), Reihenfolge sonst beibehalten
+  const isVinyl = (v) => v.major.some((f) => /vinyl/i.test(f)) || /vinyl|LP|7"|10"|12"/i.test(v.format);
+  return [...list.filter(isVinyl), ...list.filter((v) => !isVinyl(v))];
+}
+
+// Medien + Preis einer konkreten Pressung (ein release-Aufruf):
+// echtes Cover, alle Community-Fotos (Kandidaten für das Platten-Foto) und Preis.
+export async function fetchReleaseMedia(id) {
+  if (!id) return null;
+  const d = await discogsProxy('release', { id }); // Transient-Fehler propagiert
+  const imgs = (d.images || []);
+  const primary = imgs.find((i) => i.type === 'primary') || imgs[0] || null;
+  const coverUrl = primary ? (primary.uri || primary.resource_url || '') : '';
+  const photos = imgs
+    .filter((i) => i !== primary)
+    .map((i) => i.uri || i.resource_url || '')
+    .filter(Boolean);
+  const price = (typeof d.lowest_price === 'number' && d.lowest_price > 0)
+    ? { min: Math.round(d.lowest_price), max: Math.round(d.lowest_price * 1.6), currency: 'EUR', source: 'lowest' }
+    : null;
+  const formatText = (d.formats || [])
+    .map((f) => [f.qty && f.qty !== '1' ? f.qty + '×' : '', f.name, ...(f.descriptions || [])].filter(Boolean).join(' '))
+    .filter(Boolean).join(' · ');
+  return {
+    coverUrl, photos, price,
+    country: d.country || '', year: String(d.year || '').slice(0, 4),
+    catno: (d.labels && d.labels[0] && d.labels[0].catno) || '',
+    label: (d.labels && d.labels[0] && d.labels[0].name) || '',
+    formatText,
+  };
+}
+
 // Marktwert-Bereich (min–max) eines Discogs-Releases.
 // Quelle 1: Preisvorschläge pro Zustand (Poor … Mint). Quelle 2 (Fallback):
 // aktueller niedrigster Marktpreis (lowest_price) mit grober Spanne.

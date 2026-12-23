@@ -261,7 +261,7 @@
           <span class="legal-dot">·</span>
           <button type="button" id="btn-credits" class="link-btn" data-i18n="legal.sources">Data sources</button>
         </div>
-        <p class="hint profile-version">Discend · Build 210</p>
+        <p class="hint profile-version">Discend · Build 211</p>
         </div><!-- /ptab-profile -->
 
         <div id="ptab-playlist" class="ptab-panel">
@@ -357,6 +357,11 @@
         <h2 class="dp-title" id="dp-title"></h2>
         <p class="dp-artist" id="dp-artist"></p>
         <p class="dp-meta" id="dp-meta"></p>
+        <div class="dp-value-box" id="dp-value" hidden>
+          <span class="dp-value-label" data-i18n="lbl.currentValue">Current value</span>
+          <span class="dp-value-amount" id="dp-value-amount"></span>
+          <span class="dp-value-sub" data-i18n="value.estimateNote">Estimate, not an appraisal</span>
+        </div>
         <div class="dp-tags" id="dp-tags"></div>
         <p class="dp-cond" id="dp-condition"></p>
         <div class="dp-listen" id="dp-listen">
@@ -365,6 +370,11 @@
           <a id="dp-amazon" class="listen-ico" target="_blank" rel="noopener" aria-label="Amazon Music" title="Amazon Music"><img src="https://www.google.com/s2/favicons?domain=music.amazon.com&amp;sz=64" alt="Amazon Music" loading="lazy" /></a>
           <a id="dp-youtube" class="listen-ico" target="_blank" rel="noopener" aria-label="YouTube Music" title="YouTube Music"><img src="https://www.google.com/s2/favicons?domain=music.youtube.com&amp;sz=64" alt="YouTube Music" loading="lazy" /></a>
         </div>
+      </div>
+
+      <div class="dp-section hidden" id="dp-pressings-section">
+        <span class="dp-label" data-i18n="lbl.pressings">Pressings</span>
+        <div id="dp-pressings" class="dp-pressings"></div>
       </div>
 
       <div class="dp-section" id="dp-community-section">

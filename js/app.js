@@ -20,7 +20,7 @@ import {
   fetchNotifications, fetchUnreadCount, markNotificationsRead,
   sendFeedback,
 } from './store.js';
-import { lookupBarcode, fetchTracklist, fetchReleaseInfo, fetchItunesTracklist, fetchSongPreview, fetchItunesSongs, discogsSearch, fetchCoverArt, fetchCoverCandidates, fetchReleaseCover, fetchVinylColors, fetchPriceRange, fetchGenre, fetchDiscogsCollection, normTitle, isTransientError } from './api.js';
+import { lookupBarcode, fetchTracklist, fetchReleaseInfo, fetchItunesTracklist, fetchSongPreview, fetchItunesSongs, discogsSearch, fetchCoverArt, fetchCoverCandidates, fetchReleaseCover, fetchVinylColors, fetchPriceRange, fetchPressings, fetchReleaseMedia, fetchGenre, fetchDiscogsCollection, normTitle, isTransientError } from './api.js';
 import { initAuth, getUser, getProfile, updateProfile, updateProfileAwait, requireAuth, openAuth, signOut, changePassword, changeEmail, sendPasswordReset, deleteAccount, uploadProfileImage } from './auth.js';
 import { startScanner, stopScanner, isRunning, isSupported } from './scanner.js';
 import { t as tr, applyI18n, getLang, setLang } from './i18n.js';
@@ -140,6 +140,7 @@ function appBuild() {
 }
 // Pro Build ein paar nutzerfreundliche Zeilen (zweisprachig, neueste zuerst).
 const CHANGELOG = [
+  { build: 211, de: ['Pressung wählen: Die Albumseite zeigt jetzt alle Pressungen – mit „Das ist meins" wählst du deine, und Cover + Marktwert passen sich dieser Pressung an. Der Marktwert steht jetzt auch oben auf der Albumseite.'], en: ['Choose your pressing: the album page now lists every pressing — tap "This is mine" and the cover + market value switch to that pressing. The market value is now shown on the album page too.'] },
   { build: 210, de: ['Vinyl-Platte auf der Albumseite sitzt jetzt mittig und dreht sich langsam'], en: ['Vinyl record on the album page is now centered and slowly spins'] },
   { build: 209, de: ['Albumseite schöner: Hinter dem Cover schaut jetzt eine Vinyl-Platte hervor (mit Rillen, Label und Glanz)'], en: ['Nicer album page: a vinyl record now peeks out from behind the cover (with grooves, label and shine)'] },
   { build: 208, de: ['Startseite „Gerade beliebt" und „Neu erschienen" wechseln jetzt täglich durch – nicht mehr wochenlang dieselben Titel'], en: ['Home sections "Popular right now" and "New releases" now rotate daily — no more seeing the same records for weeks'] },
@@ -653,6 +654,96 @@ function renderTagChips(tags) {
     switchView('collection');
   }));
 }
+// ---------- Albumseite: Marktwert + Pressung wählen ----------
+let dpValueReq = 0; // verhindert, dass eine alte Wert-Antwort eine neue Ansicht überschreibt
+let pressReq = 0;   // dito für die Pressungsliste
+
+// Marktwert oben auf der Albumseite (eigene Platte ODER Vorschau).
+async function renderDetailValue(entry) {
+  const box = $('#dp-value'); const amt = $('#dp-value-amount');
+  if (!box || !amt) return;
+  const reqId = ++dpValueReq;
+  const show = (txt) => { amt.textContent = txt || ''; box.hidden = !txt; };
+  if (!entry || entry.source !== 'discogs' || !entry.sourceId) { show(''); return; }
+  const v = itemValueRange(entry);
+  if (v.known) { show(fmtItemValue(v)); return; }
+  if (v.noData) { show(tr('value.noSingle')); return; }
+  if (!v.fetchable) { show(''); return; }
+  show(tr('value.estimating'));
+  let r = null, transient = false;
+  try { r = await fetchPriceRange(entry); } catch (e) { transient = isTransientError(e); }
+  if (reqId !== dpValueReq) return;
+  if (transient) { show(tr('value.estimateLater')); return; }
+  const cur = readPriceCache();
+  cur[entry.sourceId] = r ? { min: r.min, max: r.max, at: Date.now() } : { min: null, max: null, at: Date.now() };
+  writePriceCache(cur);
+  const v2 = itemValueRange(entry);
+  show(v2.known ? fmtItemValue(v2) : tr('value.noSingle'));
+}
+
+// Pressungen des Albums auflisten; die eigene Pressung ist markiert, „Das ist meins" wählt.
+async function renderPressings(entry) {
+  const sec = $('#dp-pressings-section'); const box = $('#dp-pressings');
+  if (!sec || !box) return;
+  const reqId = ++pressReq;
+  if (!entry || entry.source !== 'discogs' || !entry.masterId) { sec.classList.add('hidden'); box.innerHTML = ''; return; }
+  sec.classList.remove('hidden');
+  box.innerHTML = `<p class="hint">${tr('pressing.loading')}</p>`;
+  let list = [];
+  try { list = await fetchPressings(entry); }
+  catch { if (reqId === pressReq) box.innerHTML = `<p class="hint">${tr('pressing.later')}</p>`; return; }
+  if (reqId !== pressReq) return;
+  if (!list.length) { box.innerHTML = `<p class="hint">${tr('pressing.none')}</p>`; return; }
+  const curId = String(entry.sourceId || '');
+  box.innerHTML = `<p class="dp-press-count">${tr('pressing.count', { n: list.length })}</p>` + list.map((p) => {
+    const mine = p.id === curId;
+    const sub = [p.year, p.country, p.catno].filter(Boolean).join(' · ');
+    const thumb = p.thumb ? `<img src="${escapeHtml(p.thumb)}" alt="" loading="lazy" onerror="this.remove()">` : '';
+    const action = mine
+      ? `<span class="dp-press-mine">${tr('pressing.selected')}</span>`
+      : `<button type="button" class="dp-press-pick" data-id="${escapeHtml(p.id)}">${tr('pressing.mine')}</button>`;
+    return `<div class="dp-press-row${mine ? ' is-mine' : ''}">
+        <div class="dp-press-thumb">${thumb}</div>
+        <div class="dp-press-meta"><span class="dp-press-title">${escapeHtml(p.format || p.title || '')}</span><span class="dp-press-sub">${escapeHtml(sub)}</span></div>
+        ${action}
+      </div>`;
+  }).join('');
+  box.querySelectorAll('.dp-press-pick').forEach((b) => b.addEventListener('click', () => choosePressing(b.dataset.id, b)));
+}
+
+// Eine Pressung als „meine" übernehmen: echtes Cover + Infos + passender Preis.
+async function choosePressing(id, btn) {
+  if (!id) return;
+  const owned = !!editing;
+  const entry = owned ? getList(editing.list).find((i) => i.id === editing.id) : previewResult;
+  if (!entry) return;
+  if (btn) { btn.disabled = true; btn.textContent = '…'; }
+  let media = null, transient = false;
+  try { media = await fetchReleaseMedia(id); } catch (e) { transient = isTransientError(e); }
+  if (transient || !media) {
+    toast(tr('pressing.later'));
+    if (btn) { btn.disabled = false; btn.textContent = tr('pressing.mine'); }
+    return;
+  }
+  const patch = {
+    sourceId: id,
+    coverUrl: media.coverUrl || entry.coverUrl,
+    year: media.year || entry.year,
+    label: media.label || entry.label,
+    format: media.formatText || entry.format,
+    pressingChosen: true,
+  };
+  let fresh;
+  if (owned) { updateItem(editing.list, editing.id, patch); fresh = getList(editing.list).find((i) => i.id === editing.id) || { ...entry, ...patch }; }
+  else { Object.assign(previewResult, patch); fresh = previewResult; }
+  // Ansicht gezielt aktualisieren (ohne Scroll/Tracklist neu zu laden)
+  setDetailCover(fresh.coverUrl);
+  $('#dp-meta').textContent = [fresh.year, fresh.label, fresh.format].filter(Boolean).join('  ·  ');
+  renderDetailValue(fresh);
+  renderPressings(fresh);
+  toast(tr('pressing.applied'));
+}
+
 function openDetail(list, id) {
   const item = getList(list).find((i) => i.id === id);
   if (!item) return;
@@ -665,6 +756,8 @@ function openDetail(list, id) {
   $('#dp-title').textContent = item.title || tr('misc.untitled');
   $('#dp-artist').textContent = item.artist || '(unbekannt)';
   $('#dp-meta').textContent = [item.year, item.label, item.format].filter(Boolean).join('  ·  ');
+  renderDetailValue(item);
+  renderPressings(item);
 
   setListenLinks(encodeURIComponent(`${item.artist || ''} ${item.title || ''}`.trim()));
   $('#dp-note').value = item.note || '';
@@ -1134,6 +1227,8 @@ function openPreview(result) {
   $('#dp-title').textContent = result.title || tr('misc.untitled');
   $('#dp-artist').textContent = result.artist || '';
   $('#dp-meta').textContent = [result.year, result.label, result.format].filter(Boolean).join('  ·  ');
+  renderDetailValue(result);
+  renderPressings(result);
   setListenLinks(encodeURIComponent(`${result.artist || ''} ${result.title || ''}`.trim()));
   $('#dp-note').value = '';
   $('#dp-review').value = '';
@@ -1159,8 +1254,10 @@ async function addPreviewTo(list) {
   if (dup && !confirm(tr('confirm.duplicate', { title: (item.title || dup.item.title || '').trim(), list: tr(dup.list === 'collection' ? 'dup.collection' : 'dup.wishlist') }))) return;
   // Sauberes Apple/iTunes-Artwork NUR übernehmen, wenn es zum Album passt (geprüft) –
   // sonst das korrekte Discogs-Cover behalten.
-  const clean = await fetchCoverArt(item.artist, item.title);
-  if (clean) item.coverUrl = clean;
+  if (!item.pressingChosen) { // gewähltes Pressungs-Cover NICHT durch iTunes ersetzen
+    const clean = await fetchCoverArt(item.artist, item.title);
+    if (clean) item.coverUrl = clean;
+  }
   addItem(list, {
     ...item,
     rating: detailRating ? detailRating.getValue() : 0,

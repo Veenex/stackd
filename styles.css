@@ -632,6 +632,27 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 @media (prefers-reduced-motion: reduce) { .dp-vinyl .disc { animation: none; } }
 .dp-newcover { display: block; margin: 0 auto 4px; }
 
+/* Marktwert oben auf der Albumseite */
+.dp-value-box { display: flex; flex-direction: column; align-items: center; gap: 1px; margin: 8px 0 2px; }
+.dp-value-label { font-size: 11px; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
+.dp-value-amount { font-size: 26px; font-weight: 800; letter-spacing: -.01em; }
+.dp-value-sub { font-size: 11px; color: var(--muted); }
+
+/* Pressungen-Liste */
+.dp-pressings { display: flex; flex-direction: column; gap: 8px; }
+.dp-press-count { font-size: 12px; color: var(--muted); letter-spacing: .04em; text-transform: uppercase; margin: 0 0 2px; }
+.dp-press-row { display: flex; align-items: center; gap: 12px; padding: 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.dp-press-row.is-mine { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.dp-press-thumb { width: 46px; height: 46px; flex: 0 0 auto; border-radius: 8px; overflow: hidden; background: var(--surface-2); }
+.dp-press-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.dp-press-meta { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; text-align: left; }
+.dp-press-title { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dp-press-sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dp-press-pick { flex: 0 0 auto; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); border-radius: 999px; padding: 7px 13px; font-size: 12px; font-weight: 600; letter-spacing: .03em; cursor: pointer; }
+.dp-press-pick:hover { border-color: var(--accent); }
+.dp-press-pick:disabled { opacity: .6; }
+.dp-press-mine { flex: 0 0 auto; font-size: 12px; font-weight: 700; color: var(--accent); letter-spacing: .03em; }
+
 /* Farbige Vinyl-Varianten, die das Album anbietet */
 .dp-variants {
   display: flex; flex-wrap: wrap; justify-content: center;
