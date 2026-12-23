@@ -561,8 +561,9 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
   position: relative;
   width: min(60%, 240px);
   margin: 10px auto 22px;
-  /* Cover + Scheibe als Einheit optisch mittig ausrichten */
-  transform: translateX(-11%);
+  /* Cover + herausschauende Scheibe als EINHEIT mittig: um die halbe
+     Scheiben-Überstands-Breite nach links schieben (~22% der Coverbreite). */
+  transform: translateX(-22%);
 }
 .dp-cover {
   position: relative; z-index: 2;
@@ -579,14 +580,26 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 .dp-vinyl {
   --vinyl: #0f0f12;
   --label: #e9e2d0;
+  --label-img: none;
   position: absolute; z-index: 1;
   top: -1.5%; height: 103%; aspect-ratio: 1 / 1;
   right: -44%;
   border-radius: 50%;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, .65);
+}
+/* Drehender Teil: Rillen, Label, Rand + ein asymmetrischer Licht-Glint,
+   der beim Drehen sichtbar über die Platte wandert. */
+.dp-vinyl .disc {
+  position: absolute; inset: 0; border-radius: 50%;
   background:
-    /* breiter Glanz-Sweep */
-    linear-gradient(118deg, rgba(255,255,255,.32) 4%, rgba(255,255,255,0) 20%, rgba(255,255,255,0) 50%, rgba(255,255,255,.14) 63%, rgba(255,255,255,0) 78%),
-    /* Label-Mitte */
+    /* wandernder Licht-Glint (dreht mit) */
+    conic-gradient(from 0deg at 50% 50%,
+      rgba(255,255,255,0) 0deg, rgba(255,255,255,.16) 26deg, rgba(255,255,255,0) 64deg,
+      rgba(255,255,255,0) 184deg, rgba(255,255,255,.09) 210deg, rgba(255,255,255,0) 248deg,
+      rgba(255,255,255,0) 360deg),
+    /* Label-Foto der Pressung (falls gesetzt) */
+    var(--label-img),
+    /* Label-Mitte (Fallback-Farbe, wenn kein Foto) */
     radial-gradient(circle at 50% 50%, var(--label) 0 18.5%, rgba(0,0,0,0) 18.9%),
     /* Rille um das Label */
     radial-gradient(circle at 50% 50%, rgba(0,0,0,0) 0 18.7%, rgba(0,0,0,.5) 19.2% 20.4%, rgba(0,0,0,0) 20.8%),
@@ -595,18 +608,28 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
     /* Tiefe + heller Außenrand */
     radial-gradient(circle at 50% 50%, rgba(255,255,255,.06) 0 46%, rgba(0,0,0,.5) 86%, rgba(255,255,255,.14) 97%, rgba(0,0,0,.4) 100%),
     var(--vinyl);
-  box-shadow: 0 16px 36px rgba(0, 0, 0, .65);
+  background-repeat: no-repeat;
+  background-position: center;
+  /* Label-Foto nur im Label-Kreis (37% Durchmesser) zeigen */
+  background-size: auto, 37% 37%, auto, auto, auto, auto, auto;
+  animation: vinyl-spin 16s linear infinite;
+  will-change: transform;
 }
+/* fester, breiter Glanz-Sweep (dreht NICHT mit – wie Licht aus einer Richtung) */
 .dp-vinyl::before {
-  content: ''; position: absolute; inset: 0; border-radius: 50%;
-  background: linear-gradient(300deg, rgba(255,255,255,.10) 6%, rgba(255,255,255,0) 24%);
+  content: ''; position: absolute; inset: 0; border-radius: 50%; z-index: 2; pointer-events: none;
+  background: linear-gradient(118deg, rgba(255,255,255,.26) 4%, rgba(255,255,255,0) 20%,
+    rgba(255,255,255,0) 54%, rgba(255,255,255,.12) 64%, rgba(255,255,255,0) 80%);
 }
+/* festes Spindelloch in der Mitte */
 .dp-vinyl::after {
-  content: ''; position: absolute; top: 50%; left: 50%;
+  content: ''; position: absolute; top: 50%; left: 50%; z-index: 3;
   width: 3.4%; height: 3.4%; transform: translate(-50%, -50%);
   border-radius: 50%; background: #0b0f18;
   box-shadow: 0 0 0 1px rgba(0,0,0,.5), inset 0 0 2px rgba(0,0,0,.8);
 }
+@keyframes vinyl-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .dp-vinyl .disc { animation: none; } }
 .dp-newcover { display: block; margin: 0 auto 4px; }
 
 /* Farbige Vinyl-Varianten, die das Album anbietet */

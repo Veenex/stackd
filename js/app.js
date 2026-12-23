@@ -140,7 +140,8 @@ function appBuild() {
 }
 // Pro Build ein paar nutzerfreundliche Zeilen (zweisprachig, neueste zuerst).
 const CHANGELOG = [
-  { build: 209, de: ['Albumseite schöner: Hinter dem Cover schaut jetzt eine echte Vinyl-Platte hervor (mit Rillen, Label und Glanz)'], en: ['Nicer album page: a real vinyl record now peeks out from behind the cover (with grooves, label and shine)'] },
+  { build: 210, de: ['Vinyl-Platte auf der Albumseite sitzt jetzt mittig und dreht sich langsam'], en: ['Vinyl record on the album page is now centered and slowly spins'] },
+  { build: 209, de: ['Albumseite schöner: Hinter dem Cover schaut jetzt eine Vinyl-Platte hervor (mit Rillen, Label und Glanz)'], en: ['Nicer album page: a vinyl record now peeks out from behind the cover (with grooves, label and shine)'] },
   { build: 208, de: ['Startseite „Gerade beliebt" und „Neu erschienen" wechseln jetzt täglich durch – nicht mehr wochenlang dieselben Titel'], en: ['Home sections "Popular right now" and "New releases" now rotate daily — no more seeing the same records for weeks'] },
   { build: 207, de: ['Falsche Album-Cover behoben: beim Hinzufügen wird ein „schöneres" Cover nur noch übernommen, wenn es wirklich zum Album passt; bestehende falsche Cover werden einmalig automatisch korrigiert'], en: ['Fixed wrong album covers: a "nicer" cover is only used when it truly matches the album; existing wrong covers are corrected once automatically'] },
   { build: 206, de: ['Marktwerte: zuvor fälschlich als „kein Wert" gemerkte Alben werden einmalig zurückgesetzt und laden ihre Preise erneut'], en: ['Market values: albums wrongly remembered as "no value" are reset once and reload their prices'] },
