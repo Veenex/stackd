@@ -145,6 +145,7 @@ function appBuild() {
 }
 // Pro Build ein paar nutzerfreundliche Zeilen (zweisprachig, neueste zuerst).
 const CHANGELOG = [
+  { build: 215, de: ['„Beliebt" und „Neu erschienen" auf der Startseite laden wieder zuverlässig (bei Ladefehler wird nun erneut versucht, statt leer zu bleiben).', 'Albumseite ruhiger und wie gewünscht aufgebaut: kleine Zeile Jahr · Label oben, großer Titel, Künstler – weniger Text.', 'Der weichgezeichnete Farbverlauf des Covers füllt jetzt randlos bis zu den Kanten und bis ganz nach oben.'], en: ['Home "Popular" and "New releases" load reliably again (retries on error instead of staying empty).', 'Calmer album header in the requested order: small year · label line on top, big title, artist — less text.', 'The blurred cover glow now fills edge to edge and all the way to the top.'] },
   { build: 214, de: ['Albumseite aufgeräumt: oben gibt es jetzt Reiter („Übersicht", „Pressungen", „Bewertungen") – du tippst drauf und siehst nur den jeweiligen Bereich, statt einer langen Liste.', 'Pressungen werden erst geladen, wenn du den Reiter öffnest – dadurch laden Tracklist und Preis zuverlässiger (kein „später erneut versuchen" mehr).'], en: ['Tidier album page: tabs at the top ("Overview", "Pressings", "Ratings") — tap one to see just that section instead of one long list.', 'Pressings now load only when you open their tab, so the tracklist and price load more reliably.'] },
   { build: 213, de: ['Pressungen sehen jetzt aus wie echt: jede Pressung bekommt ihre richtige Plattenfarbe (rot, silber, splatter …), einen sauberen Namen (z. B. „Silber · Limitiert · Reissue") und ein „Limitiert auf …"-Abzeichen. Die Details werden beim Öffnen automatisch nachgeladen.'], en: ['Pressings now look real: each pressing shows its true record colour (red, silver, splatter …), a clean name (e.g. "Silver · Limited · Reissue") and a "Limited to …" badge. Details load automatically.'] },
   { build: 212, de: ['Echtes Platten-Foto: Tippe auf „Plattenfoto wählen" und nimm aus den Community-Fotos das, das deine Platte zeigt – sie dreht sich dann als echte Scheibe auf der Albumseite.', 'Farbige Pressungen färben die Platte jetzt automatisch (z. B. rotes Splatter).', 'In der Pressungsliste schaut hinter jedem Cover die Platte hervor.', 'Ein Tipp auf ein Symbol in der unteren Leiste bringt dich jetzt immer zurück zur jeweiligen Startseite.'], en: ['Real record photo: tap "Choose record photo" and pick the community photo that shows your record — it then spins as a real disc on the album page.', 'Coloured pressings now tint the record automatically (e.g. red splatter).', 'In the pressings list a record now peeks out behind every cover.', 'Tapping a bottom-bar icon now always takes you back to that section.'] },
@@ -884,7 +885,7 @@ async function choosePressing(id, btn) {
   dpPhotos = media.photos || []; // für den Platten-Foto-Picker bereithalten
   // Ansicht gezielt aktualisieren (ohne Scroll/Tracklist neu zu laden)
   setDetailCover(fresh.coverUrl);
-  $('#dp-meta').textContent = [fresh.year, fresh.label, fresh.format].filter(Boolean).join('  ·  ');
+  $('#dp-meta').textContent = [fresh.year, fresh.label].filter(Boolean).join(' · ');
   setDiscVisual(fresh);
   renderDetailValue(fresh);
   renderPressings(fresh);
@@ -902,7 +903,7 @@ function openDetail(list, id) {
 
   $('#dp-title').textContent = item.title || tr('misc.untitled');
   $('#dp-artist').textContent = item.artist || '(unbekannt)';
-  $('#dp-meta').textContent = [item.year, item.label, item.format].filter(Boolean).join('  ·  ');
+  $('#dp-meta').textContent = [item.year, item.label].filter(Boolean).join(' · ');
   dpPhotos = [];
   setDiscVisual(item);
   $('#dp-newdisc').hidden = !(item.source === 'discogs' && item.sourceId);
@@ -1376,7 +1377,7 @@ function openPreview(result) {
   setDetailCover(result.coverUrl);
   $('#dp-title').textContent = result.title || tr('misc.untitled');
   $('#dp-artist').textContent = result.artist || '';
-  $('#dp-meta').textContent = [result.year, result.label, result.format].filter(Boolean).join('  ·  ');
+  $('#dp-meta').textContent = [result.year, result.label].filter(Boolean).join(' · ');
   dpPhotos = [];
   setDiscVisual(result);
   $('#dp-newdisc').hidden = !(result.source === 'discogs' && result.sourceId);
@@ -4532,11 +4533,14 @@ async function loadNewReleases() {
   const ol = document.getElementById('home-new-list');
   if (!ol) return;
   let res = newReleasesCache;
-  if (!res) {
+  if (!res || !res.length) {
     const year = new Date().getFullYear();
-    try { res = dedupeAlbums(await discogsSearch({ year: String(year), sort: 'have', sort_order: 'desc', per_page: 100 })); }
-    catch { res = []; }
-    newReleasesCache = res;
+    res = [];
+    for (let tries = 0; tries < 2 && !res.length; tries++) {
+      try { res = dedupeAlbums(await discogsSearch({ year: String(year), sort: 'have', sort_order: 'desc', per_page: 100 })); }
+      catch (e) { if (isTransientError(e) && tries === 0) { await new Promise((r) => setTimeout(r, 2500)); } }
+    }
+    if (res.length) newReleasesCache = res; // nur bei Erfolg cachen, sonst nächstes Mal neu versuchen
   }
   const withCover = res.filter((r) => r.coverUrl);
   const pool = withCover.length >= 10 ? withCover : res;
@@ -4559,10 +4563,13 @@ async function loadPopularThisWeek() {
   const ol = document.getElementById('home-pop-list');
   if (!ol) return;
   let res = popularCache;
-  if (!res) {
-    try { res = dedupeAlbums(await discogsSearch({ sort: 'have', sort_order: 'desc', per_page: 100 })); }
-    catch { res = []; }
-    popularCache = res;
+  if (!res || !res.length) {
+    res = [];
+    for (let tries = 0; tries < 2 && !res.length; tries++) {
+      try { res = dedupeAlbums(await discogsSearch({ sort: 'have', sort_order: 'desc', per_page: 100 })); }
+      catch (e) { if (isTransientError(e) && tries === 0) { await new Promise((r) => setTimeout(r, 2500)); } }
+    }
+    if (res.length) popularCache = res; // nur bei Erfolg cachen, sonst nächstes Mal neu versuchen
   }
   const withCover = res.filter((r) => r.coverUrl);
   const pool = withCover.length >= 10 ? withCover : res;
