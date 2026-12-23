@@ -543,7 +543,7 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
   padding: 18px 16px calc(80px + var(--safe-bottom));
   -webkit-overflow-scrolling: touch;
 }
-.dp-hero { position: relative; text-align: center; }
+.dp-hero { position: relative; text-align: center; overflow: hidden; }
 .dp-hero > *:not(.dp-hero-bg) { position: relative; z-index: 1; }
 .dp-hero-bg {
   position: absolute; top: -18px; left: -16px; right: -16px; height: 340px;
@@ -559,8 +559,10 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 }
 .dp-cover-wrap {
   position: relative;
-  width: min(78%, 320px);
-  margin: 8px auto 18px;
+  width: min(60%, 240px);
+  margin: 10px auto 22px;
+  /* Cover + Scheibe als Einheit optisch mittig ausrichten */
+  transform: translateX(-11%);
 }
 .dp-cover {
   position: relative; z-index: 2;
@@ -575,31 +577,35 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 /* Vinyl-Platte, die rechts hinter dem Cover hervorschaut – etwa zur Hälfte sichtbar.
    Die Farbe kommt aus der Variable --vinyl (von app.js gesetzt). */
 .dp-vinyl {
-  --vinyl: #15151a;
+  --vinyl: #0f0f12;
   --label: #e9e2d0;
   position: absolute; z-index: 1;
-  top: 5%; height: 90%; aspect-ratio: 1 / 1;
-  right: -46%;
+  top: -1.5%; height: 103%; aspect-ratio: 1 / 1;
+  right: -44%;
   border-radius: 50%;
   background:
-    /* Lichtreflex/Glanz */
-    linear-gradient(135deg, rgba(255,255,255,.30) 0%, rgba(255,255,255,0) 22%, rgba(255,255,255,0) 57%, rgba(255,255,255,.13) 70%, rgba(255,255,255,0) 85%),
-    /* Label */
-    radial-gradient(circle at 50% 50%, var(--label) 0 19%, rgba(0,0,0,0) 19.4%),
-    /* Label-Schattenring */
-    radial-gradient(circle at 50% 50%, rgba(0,0,0,0) 0 19.2%, rgba(0,0,0,.45) 19.8% 20.9%, rgba(0,0,0,0) 21.3%),
+    /* breiter Glanz-Sweep */
+    linear-gradient(118deg, rgba(255,255,255,.32) 4%, rgba(255,255,255,0) 20%, rgba(255,255,255,0) 50%, rgba(255,255,255,.14) 63%, rgba(255,255,255,0) 78%),
+    /* Label-Mitte */
+    radial-gradient(circle at 50% 50%, var(--label) 0 18.5%, rgba(0,0,0,0) 18.9%),
+    /* Rille um das Label */
+    radial-gradient(circle at 50% 50%, rgba(0,0,0,0) 0 18.7%, rgba(0,0,0,.5) 19.2% 20.4%, rgba(0,0,0,0) 20.8%),
     /* feine Rillen */
-    repeating-radial-gradient(circle at 50% 50%, rgba(0,0,0,.5) 0 .6px, rgba(0,0,0,0) .6px 2.4px),
-    /* Tiefe zum Rand */
-    radial-gradient(circle at 50% 50%, rgba(255,255,255,.05) 0 50%, rgba(0,0,0,.45) 100%),
+    repeating-radial-gradient(circle at 50% 50%, rgba(255,255,255,.045) 0 .5px, rgba(0,0,0,.55) .6px 2.3px),
+    /* Tiefe + heller Außenrand */
+    radial-gradient(circle at 50% 50%, rgba(255,255,255,.06) 0 46%, rgba(0,0,0,.5) 86%, rgba(255,255,255,.14) 97%, rgba(0,0,0,.4) 100%),
     var(--vinyl);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, .6);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, .65);
+}
+.dp-vinyl::before {
+  content: ''; position: absolute; inset: 0; border-radius: 50%;
+  background: linear-gradient(300deg, rgba(255,255,255,.10) 6%, rgba(255,255,255,0) 24%);
 }
 .dp-vinyl::after {
   content: ''; position: absolute; top: 50%; left: 50%;
-  width: 4%; height: 4%; transform: translate(-50%, -50%);
-  border-radius: 50%; background: #0c1220;
-  box-shadow: 0 0 0 1px rgba(0,0,0,.4);
+  width: 3.4%; height: 3.4%; transform: translate(-50%, -50%);
+  border-radius: 50%; background: #0b0f18;
+  box-shadow: 0 0 0 1px rgba(0,0,0,.5), inset 0 0 2px rgba(0,0,0,.8);
 }
 .dp-newcover { display: block; margin: 0 auto 4px; }
 
