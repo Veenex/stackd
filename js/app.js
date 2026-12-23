@@ -20,7 +20,7 @@ import {
   fetchNotifications, fetchUnreadCount, markNotificationsRead,
   sendFeedback,
 } from './store.js';
-import { lookupBarcode, fetchTracklist, fetchReleaseInfo, fetchItunesTracklist, fetchSongPreview, fetchItunesSongs, discogsSearch, fetchCoverArt, fetchCoverCandidates, fetchReleaseCover, fetchVinylColors, fetchPriceRange, fetchPressings, fetchReleaseMedia, fetchGenre, fetchDiscogsCollection, normTitle, isTransientError } from './api.js';
+import { lookupBarcode, fetchTracklist, fetchReleaseInfo, fetchItunesTracklist, fetchSongPreview, fetchItunesSongs, discogsSearch, fetchCoverArt, fetchCoverCandidates, fetchReleaseCover, fetchVinylColors, fetchPriceRange, fetchPressings, fetchPressingDetail, fetchReleaseMedia, fetchGenre, fetchDiscogsCollection, normTitle, isTransientError } from './api.js';
 import { initAuth, getUser, getProfile, updateProfile, updateProfileAwait, requireAuth, openAuth, signOut, changePassword, changeEmail, sendPasswordReset, deleteAccount, uploadProfileImage } from './auth.js';
 import { startScanner, stopScanner, isRunning, isSupported } from './scanner.js';
 import { t as tr, applyI18n, getLang, setLang } from './i18n.js';
@@ -145,6 +145,7 @@ function appBuild() {
 }
 // Pro Build ein paar nutzerfreundliche Zeilen (zweisprachig, neueste zuerst).
 const CHANGELOG = [
+  { build: 213, de: ['Pressungen sehen jetzt aus wie echt: jede Pressung bekommt ihre richtige Plattenfarbe (rot, silber, splatter …), einen sauberen Namen (z. B. „Silber · Limitiert · Reissue") und ein „Limitiert auf …"-Abzeichen. Die Details werden beim Öffnen automatisch nachgeladen.'], en: ['Pressings now look real: each pressing shows its true record colour (red, silver, splatter …), a clean name (e.g. "Silver · Limited · Reissue") and a "Limited to …" badge. Details load automatically.'] },
   { build: 212, de: ['Echtes Platten-Foto: Tippe auf „Plattenfoto wählen" und nimm aus den Community-Fotos das, das deine Platte zeigt – sie dreht sich dann als echte Scheibe auf der Albumseite.', 'Farbige Pressungen färben die Platte jetzt automatisch (z. B. rotes Splatter).', 'In der Pressungsliste schaut hinter jedem Cover die Platte hervor.', 'Ein Tipp auf ein Symbol in der unteren Leiste bringt dich jetzt immer zurück zur jeweiligen Startseite.'], en: ['Real record photo: tap "Choose record photo" and pick the community photo that shows your record — it then spins as a real disc on the album page.', 'Coloured pressings now tint the record automatically (e.g. red splatter).', 'In the pressings list a record now peeks out behind every cover.', 'Tapping a bottom-bar icon now always takes you back to that section.'] },
   { build: 211, de: ['Pressung wählen: Die Albumseite zeigt jetzt alle Pressungen – mit „Das ist meins" wählst du deine, und Cover + Marktwert passen sich dieser Pressung an. Der Marktwert steht jetzt auch oben auf der Albumseite.'], en: ['Choose your pressing: the album page now lists every pressing — tap "This is mine" and the cover + market value switch to that pressing. The market value is now shown on the album page too.'] },
   { build: 210, de: ['Vinyl-Platte auf der Albumseite sitzt jetzt mittig und dreht sich langsam'], en: ['Vinyl record on the album page is now centered and slowly spins'] },
@@ -705,7 +706,43 @@ async function renderDetailValue(entry) {
   show(v2.known ? fmtItemValue(v2) : tr('value.noSingle'));
 }
 
-// Pressungen des Albums auflisten; die eigene Pressung ist markiert, „Das ist meins" wählt.
+// ---------- Pressungen: Name, Scheibenfarbe, Anreicherung ----------
+const PRESS_CACHE_KEY = 'discend_pressdetail';
+const PRESS_TTL = 60 * 24 * 3600 * 1000; // 60 Tage
+function readPressCache() { try { return JSON.parse(localStorage.getItem(PRESS_CACHE_KEY) || '{}'); } catch { return {}; } }
+function writePressCache(c) { try { localStorage.setItem(PRESS_CACHE_KEY, JSON.stringify(c)); } catch { /* voll */ } }
+
+// Generische Format-Wörter raus, Rest als saubere Beschreibung (wie im Vorbild).
+const PRESS_DROP = new Set(['lp', 'album', 'stereo', 'mono', 'enhanced', 'vinyl', 'all media', '12"', '7"', '10"']);
+function pressDescriptors(format) {
+  return String(format || '').split(',').map((s) => s.trim())
+    .filter((s) => s && !PRESS_DROP.has(s.toLowerCase()));
+}
+// Anzeigename einer Pressung aus Rohdaten + (optional) Detail zusammensetzen.
+function pressingName(p, detail) {
+  const parts = [];
+  if (detail && detail.colorText) parts.push(detail.colorText);
+  else if (detail && detail.color) parts.push(detail.color.name);
+  if (detail && detail.weight) parts.push(detail.weight);
+  for (const d of pressDescriptors(p.format)) if (!parts.includes(d)) parts.push(d);
+  if (parts.length) return parts.join(' · ');
+  return p.country ? tr('pressing.countryPressing', { country: p.country }) : (p.format || 'Vinyl');
+}
+// CSS-Hintergrund für die hervorschauende Scheibe aus einer Farbe (inkl. Splatter).
+function discBg(color) {
+  if (!color) return ''; // leer -> Standard-Schwarz aus dem CSS
+  const base = color.css || '#1a1a1a';
+  const label = 'radial-gradient(circle at 50% 50%, #e9e2d0 0 16%, transparent 16.5%)';
+  const grooves = 'repeating-radial-gradient(circle at 50% 50%, rgba(0,0,0,.35) 0 1px, transparent 1.5px 2.5px)';
+  if (color.effect === 'splatter') {
+    const sp = 'radial-gradient(circle at 32% 38%, #111 0 7%, transparent 8%), radial-gradient(circle at 68% 30%, #111 0 5%, transparent 6%), radial-gradient(circle at 60% 66%, #111 0 6%, transparent 7%), radial-gradient(circle at 38% 70%, #111 0 4%, transparent 5%)';
+    return `${label}, ${grooves}, ${sp}, ${base}`;
+  }
+  return `${label}, ${grooves}, ${base}`;
+}
+
+// Pressungen auflisten; eigene Pressung markiert; „Das ist meins" wählt.
+// Details (Farbe, Name, Auflage) werden danach pro Zeile nachgeladen (mit Cache).
 async function renderPressings(entry) {
   const sec = $('#dp-pressings-section'); const box = $('#dp-pressings');
   if (!sec || !box) return;
@@ -718,21 +755,56 @@ async function renderPressings(entry) {
   catch { if (reqId === pressReq) box.innerHTML = `<p class="hint">${tr('pressing.later')}</p>`; return; }
   if (reqId !== pressReq) return;
   if (!list.length) { box.innerHTML = `<p class="hint">${tr('pressing.none')}</p>`; return; }
+
   const curId = String(entry.sourceId || '');
-  box.innerHTML = `<p class="dp-press-count">${tr('pressing.count', { n: list.length })}</p>` + list.map((p) => {
+  const cache = readPressCache();
+  const rowHtml = (p) => {
     const mine = p.id === curId;
+    const det = cache[p.id] && (Date.now() - cache[p.id].at) < PRESS_TTL ? cache[p.id] : null;
     const sub = [p.year, p.country, p.catno].filter(Boolean).join(' · ');
     const thumb = p.thumb ? `<img src="${escapeHtml(p.thumb)}" alt="" loading="lazy" onerror="this.remove()">` : '';
+    const discStyle = det && det.color ? ` style="background:${discBg(det.color)}"` : '';
+    const badge = det && det.limitedTo ? `<span class="dp-press-badge">${tr('pressing.limitedTo', { n: det.limitedTo.toLocaleString('de-DE') })}</span>` : '';
     const action = mine
-      ? `<span class="dp-press-mine">${tr('pressing.selected')}</span>`
+      ? `<span class="dp-press-mine">${tr('pressing.owned')}</span>`
       : `<button type="button" class="dp-press-pick" data-id="${escapeHtml(p.id)}">${tr('pressing.mine')}</button>`;
-    return `<div class="dp-press-row${mine ? ' is-mine' : ''}">
-        <div class="dp-press-thumb"><span class="dp-press-disc" aria-hidden="true"></span>${thumb}</div>
-        <div class="dp-press-meta"><span class="dp-press-title">${escapeHtml(p.format || p.title || '')}</span><span class="dp-press-sub">${escapeHtml(sub)}</span></div>
+    return `<div class="dp-press-row${mine ? ' is-mine' : ''}" data-row="${escapeHtml(p.id)}">
+        <div class="dp-press-thumb"><span class="dp-press-disc" aria-hidden="true"${discStyle}></span>${thumb}</div>
+        <div class="dp-press-meta"><span class="dp-press-title">${escapeHtml(pressingName(p, det))}</span><span class="dp-press-sub">${escapeHtml(sub)}</span>${badge}</div>
         ${action}
       </div>`;
-  }).join('');
-  box.querySelectorAll('.dp-press-pick').forEach((b) => b.addEventListener('click', () => choosePressing(b.dataset.id, b)));
+  };
+  const head = (enriching) => `<p class="dp-press-count">${tr('pressing.count', { n: list.length })}${enriching ? ' · ' + tr('pressing.enriching') : ''}</p>`;
+  const paint = (enriching) => {
+    box.innerHTML = head(enriching) + list.map(rowHtml).join('');
+    box.querySelectorAll('.dp-press-pick').forEach((b) => b.addEventListener('click', () => choosePressing(b.dataset.id, b)));
+  };
+  paint(true);
+
+  // Details fehlender Zeilen gedrosselt nachladen und einzeln aktualisieren
+  const todo = list.filter((p) => !(cache[p.id] && (Date.now() - cache[p.id].at) < PRESS_TTL)).slice(0, 40);
+  const updateRow = (p) => {
+    const det = cache[p.id]; if (!det) return;
+    const row = box.querySelector(`.dp-press-row[data-row="${CSS.escape(p.id)}"]`); if (!row) return;
+    if (det.color) row.querySelector('.dp-press-disc').setAttribute('style', `background:${discBg(det.color)}`);
+    row.querySelector('.dp-press-title').textContent = pressingName(p, det);
+    if (det.limitedTo && !row.querySelector('.dp-press-badge')) {
+      const b = document.createElement('span'); b.className = 'dp-press-badge';
+      b.textContent = tr('pressing.limitedTo', { n: det.limitedTo.toLocaleString('de-DE') });
+      row.querySelector('.dp-press-meta').appendChild(b);
+    }
+  };
+  for (let i = 0; i < todo.length; i += 4) {
+    if (reqId !== pressReq) return; // Album gewechselt -> abbrechen
+    await Promise.all(todo.slice(i, i + 4).map(async (p) => {
+      try {
+        const det = await fetchPressingDetail(p.id);
+        if (det) { cache[p.id] = { ...det, at: Date.now() }; if (reqId === pressReq) updateRow(p); }
+      } catch { /* einzelne Pressung darf fehlschlagen */ }
+    }));
+    writePressCache(cache);
+  }
+  if (reqId === pressReq) { const c = $('.dp-press-count'); if (c) c.textContent = tr('pressing.count', { n: list.length }); }
 }
 
 // Eine Pressung als „meine" übernehmen: echtes Cover + Infos + passender Preis.

@@ -404,16 +404,17 @@ const VINYL_EFFECTS = ['splatter', 'marbled', 'marble', 'swirl', 'galaxy', 'haze
 
 // Findet die Vinyl-Farbe in einem Discogs-Format-Text (z. B.
 // "LP, Album, Limited Edition, Pink" oder "Translucent Red Splatter").
+const NEUTRAL_COLORS = new Set(['Schwarz', 'Weiß', 'Klar', 'Transparent', 'Transluzent', 'Kristallklar']);
 function parseVinylColor(text) {
   if (!text) return null;
   const t = String(text).toLowerCase();
-  for (const [key, val] of VINYL_COLOR_MAP) {
-    if (t.includes(key)) {
-      const effect = VINYL_EFFECTS.find((e) => t.includes(e));
-      return { ...val, effect: effect || '' };
-    }
-  }
-  return null;
+  const effect = VINYL_EFFECTS.find((e) => t.includes(e)) || '';
+  const hits = [];
+  for (const [key, val] of VINYL_COLOR_MAP) if (t.includes(key)) hits.push(val);
+  if (!hits.length) return null;
+  // Auffällige Farbe bevorzugen (z. B. „Red & Black Splatter" -> Rot statt Schwarz)
+  const lead = hits.find((h) => !NEUTRAL_COLORS.has(h.name)) || hits[0];
+  return { ...lead, effect };
 }
 
 // Liefert die farbigen Vinyl-Varianten, die es für ein Album gibt.
@@ -461,25 +462,54 @@ export async function fetchVinylColors(item) {
   return [...found.values()].slice(0, 8);
 }
 
-// Alle Pressungen (Versionen) eines Albums auflisten – für „Pressung wählen".
-// Liefert kompakte Anzeige-Infos pro Pressung. Vinyl zuerst. Wirft bei
-// vorübergehenden Fehlern weiter (Aufrufer behandelt 429 gesondert).
+// Alle VINYL-Pressungen eines Albums auflisten – für „Pressung wählen".
+// Holt alle Seiten (bis 3) und filtert auf Vinyl, damit auch spätere
+// (z. B. farbige Jubiläums-)Pressungen dabei sind. Wirft bei vorübergehenden
+// Fehlern weiter (Aufrufer behandelt 429 gesondert).
 export async function fetchPressings(item) {
   if (!item || item.source !== 'discogs' || !item.masterId) return [];
-  const d = await discogsProxy('versions', { id: item.masterId, per_page: 100 });
-  const list = (d.versions || []).map((v) => ({
-    id: String(v.id || ''),
-    title: v.title || '',
-    format: v.format || (v.major_formats || []).join(', ') || '',
-    major: (v.major_formats || []),
-    year: String(v.released || v.year || '').slice(0, 4),
-    country: v.country || '',
-    catno: v.catno || '',
-    thumb: v.thumb || '',
-  })).filter((v) => v.id);
-  // Vinyl-Pressungen zuerst (Discend ist Vinyl-fokussiert), Reihenfolge sonst beibehalten
-  const isVinyl = (v) => v.major.some((f) => /vinyl/i.test(f)) || /vinyl|LP|7"|10"|12"/i.test(v.format);
-  return [...list.filter(isVinyl), ...list.filter((v) => !isVinyl(v))];
+  const first = await discogsProxy('versions', { id: item.masterId, per_page: 100 });
+  let versions = first.versions || [];
+  const pages = Math.min((first.pagination && first.pagination.pages) || 1, 3);
+  for (let p = 2; p <= pages; p++) {
+    try { const d = await discogsProxy('versions', { id: item.masterId, per_page: 100, page: p }); versions = versions.concat(d.versions || []); }
+    catch { /* eine fehlende Seite ist ok */ }
+  }
+  const isVinyl = (v) => (v.major_formats || []).some((f) => /vinyl/i.test(f));
+  return versions
+    .filter((v) => v.id && isVinyl(v))
+    .map((v) => ({
+      id: String(v.id),
+      title: v.title || '',
+      format: v.format || 'Vinyl', // z. B. "LP, Album, Limited Edition, Reissue"
+      year: String(v.released || v.year || '').slice(0, 4),
+      country: v.country || '',
+      catno: (v.catno || '').split(',')[0].trim(),
+      thumb: v.thumb || '',
+    }));
+}
+
+// Details EINER Pressung für die Anreicherung der Liste (ein release-Aufruf):
+// echte Vinyl-Farbe, Farb-Text, Gewicht (z. B. 180g) und ggf. Auflagenhöhe.
+export async function fetchPressingDetail(id) {
+  if (!id) return null;
+  const d = await discogsProxy('release', { id });
+  let color = null, colorText = '', weight = '';
+  for (const f of (d.formats || [])) {
+    if (f.name && !/vinyl/i.test(f.name)) continue; // nur Vinyl-Formate
+    const text = f.text || '';
+    const c = parseVinylColor(text);
+    if (c && !color) { color = c; colorText = text.trim(); }
+    const w = (text + ' ' + (f.descriptions || []).join(' ')).match(/(\d{2,3})\s*(?:g\b|gram)/i);
+    if (w && !weight) weight = w[1] + 'g';
+  }
+  // Auflagenhöhe: „Limited to 2000", „2000 copies", „/2000" aus Notes/Text
+  let limitedTo = null;
+  const hay = (d.notes || '') + ' ' + (d.formats || []).map((f) => f.text || '').join(' ');
+  const m = hay.match(/(?:limited to|edition of|out of|only)\s*([\d.,]{3,7})/i)
+    || hay.match(/([\d.,]{3,7})\s*(?:copies|stück|exemplare|pressed|hand-numbered|numbered)/i);
+  if (m) { const n = parseInt(m[1].replace(/[.,]/g, ''), 10); if (n >= 50 && n <= 100000) limitedTo = n; }
+  return { color, colorText, weight, limitedTo };
 }
 
 // Medien + Preis einer konkreten Pressung (ein release-Aufruf):
